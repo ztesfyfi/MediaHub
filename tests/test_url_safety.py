@@ -8,10 +8,12 @@ from app.services.url_safety import UnsafeSourceUrl, validate_source_url
     [
         "https://example.com/api",
         "http://media.example.org:8080/vod",
+        "https://[2606:4700::1111]/api",
     ],
 )
 def test_accepts_public_http_urls(url: str) -> None:
-    assert validate_source_url(url).startswith(("http://", "https://"))
+    result = validate_source_url(url)
+    assert result.startswith(("http://", "https://"))
 
 
 @pytest.mark.parametrize(
@@ -25,6 +27,8 @@ def test_accepts_public_http_urls(url: str) -> None:
         "http://169.254.169.254/latest/meta-data/",
         "http://printer.local/",
         "http://user:password@example.com/",
+        "http://[::1]/",
+        "http://100.64.0.1/",
     ],
 )
 def test_rejects_unsafe_urls(url: str) -> None:

@@ -44,17 +44,11 @@ def validate_source_url(value: str) -> str:
     except ValueError:
         address = None
 
-    if address is not None and (
-        address.is_private
-        or address.is_loopback
-        or address.is_link_local
-        or address.is_multicast
-        or address.is_reserved
-        or address.is_unspecified
-    ):
-        raise UnsafeSourceUrl("不允许私有、回环、链路本地或保留 IP 地址")
+    if address is not None and not address.is_global:
+        raise UnsafeSourceUrl("不允许非公网、回环、链路本地或保留 IP 地址")
 
-    netloc = normalized_host
+    # IPv6 literals must be bracketed when reconstructed into a URL authority.
+    netloc = f"[{normalized_host}]" if address is not None and address.version == 6 else normalized_host
     if port is not None:
         netloc = f"{netloc}:{port}"
     return urlunsplit((scheme, netloc, parsed.path or "/", parsed.query, ""))
