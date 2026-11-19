@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>MediaHub 管理中心</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf5;background:#101722}
+    *{box-sizing:border-box}body{margin:0;padding:24px;max-width:1100px;margin-inline:auto}
+    h1{margin:0;font-size:28px}.muted{color:#9aa8bb}.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .panel{background:#192435;border:1px solid #2b3b51;border-radius:14px;padding:18px;margin-top:18px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+    label{display:block;font-size:13px;color:#b8c5d7;margin-bottom:6px}
+    input,select,button{font:inherit;border-radius:8px;border:1px solid #3a4d66;padding:10px;background:#111c2b;color:#edf3fb;width:100%}
+    button{cursor:pointer;background:#2563eb;border:0;font-weight:600}button.secondary{background:#334155}
+    .toolbar{display:flex;gap:8px;align-items:center}.toolbar button{width:auto}
+    table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #2b3b51;overflow-wrap:anywhere}
+    th{color:#9fb0c5;font-size:13px}.empty{padding:24px;text-align:center;color:#9aa8bb}.notice{margin-top:12px;min-height:22px;color:#fbbf24}
+    @media(max-width:640px){body{padding:14px}table{font-size:13px}.hide-mobile{display:none}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · 第一阶段</div></div>
+    <div class="toolbar"><button id="tokenButton" class="secondary" type="button">设置管理员令牌</button><button id="refreshButton" type="button">刷新</button></div>
+  </header>
+
+  <section class="panel">
+    <h2>添加接口来源</h2>
+    <form id="sourceForm">
+      <div class="grid">
+        <div><label for="name">来源名称</label><input id="name" required maxlength="120" placeholder="例如：示例 CMS"></div>
+        <div><label for="sourceType">来源类型</label><select id="sourceType">
+          <option value="cms_json">CMS JSON</option><option value="cms_xml">CMS XML</option>
+          <option value="tvbox_config">TVBox 配置</option><option value="spider">Spider / JAR</option>
+          <option value="javascript">JavaScript</option><option value="other">其他</option>
+        </select></div>
+        <div><label for="url">接口或配置 URL</label><input id="url" type="url" required placeholder="https://example.com/api"></div>
+        <div><label for="group">来源分组（可选）</label><input id="group" maxlength="120" placeholder="例如：自建 / 公开仓库"></div>
+      </div>
+      <p class="notice" id="notice" role="status"></p>
+      <button type="submit">加入候选池</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
+      <select id="statusFilter" style="max-width:180px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select>
+    </div>
+    <div id="sourceList" class="empty">正在加载……</div>
+  </section>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const tokenKey = "mediahub_admin_token";
+  const getToken = () => sessionStorage.getItem(tokenKey) || "";
+  const setNotice = (message) => { $("notice").textContent = message || ""; };
+  async function api(path, options = {}) {
+    const response = await fetch(path, {
+      ...options,
+      headers: {"Content-Type":"application/json","X-Admin-Token":getToken(),...(options.headers || {})}
+    });
+    if (response.status === 401 || response.status === 503) throw new Error("管理员令牌无效或尚未在服务端配置");
+    if (!response.ok) {
+      let message = "请求失败 (" + response.status + ")";
+      try { const body = await response.json(); message = body.detail || message; } catch (_) {}
+      throw new Error(message);
+    }
+    if (response.status === 204) return null;
+    return response.json();
+  }
+  function setToken() {
+    const value = window.prompt("输入 .env 中的 MEDIAHUB_ADMIN_TOKEN：");
+    if (value) { sessionStorage.setItem(tokenKey, value.trim()); loadSources(); }
+  }
+  $("tokenButton").addEventListener("click", setToken);
+  $("refreshButton").addEventListener("click", loadSources);
+  $("statusFilter").addEventListener("change", loadSources);
+  $("sourceForm").addEventListener("submit", async (event) => {
+    event.preventDefault(); setNotice("");
+    try {
+      await api("/api/v1/sources", {method:"POST", body:JSON.stringify({
+        name:$("name").value.trim(), source_type:$("sourceType").value,
+        url:$("url").value.trim(), source_group:$("group").value.trim() || null
+      })});
+      $("sourceForm").reset(); setNotice("已加入候选池。"); loadSources();
+    } catch (error) { setNotice(error.message); }
+  });
+  async function loadSources() {
+    const holder = $("sourceList"); holder.className = "empty"; holder.textContent = "正在加载……";
+    try {
+      const query = $("statusFilter").value;
+      const rows = await api("/api/v1/sources" + (query ? "?status=" + encodeURIComponent(query) : ""));
+      if (!rows.length) { holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; return; }
+      const table = document.createElement("table");
+      const head = document.createElement("thead");
+      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>操作</th></tr>";
+      table.appendChild(head);
+      const body = document.createElement("tbody");
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        for (const value of [row.name,row.source_type,row.url,row.status]) {
+          const td = document.createElement("td"); td.textContent = value || "—";
+          if (value === row.url) td.className = "hide-mobile";
+          tr.appendChild(td);
+        }
+        const action = document.createElement("td");
+        if (row.status !== "disabled") {
+          const button = document.createElement("button"); button.className = "secondary"; button.textContent = "停用";
+          button.addEventListener("click", async () => {
+            if (!window.confirm("停用来源“" + row.name + "”？")) return;
+            try { await api("/api/v1/sources/" + row.id, {method:"DELETE"}); loadSources(); }
+            catch (error) { window.alert(error.message); }
+          });
+          action.appendChild(button);
+        } else { action.textContent = "—"; }
+        tr.appendChild(action); body.appendChild(tr);
+      }
+      table.appendChild(body); holder.className = ""; holder.replaceChildren(table);
+    } catch (error) {
+      holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
+    }
+  }
+  if (!getToken()) setToken();
+  else loadSources();
+})();
+</script>
+</body>
+</html>
