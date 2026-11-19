@@ -8,7 +8,7 @@ import yaml
 from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 MAX_CONFIG_BYTES = 1_000_000
-URL_PATTERN = re.compile(r"https?://[^\s"'<>]+", re.IGNORECASE)
+URL_PATTERN = re.compile(r'https?://[^\s<>]+', re.IGNORECASE)
 
 
 def _clean_text(value: Any, limit: int = 300) -> str | None:
@@ -109,7 +109,7 @@ def preview_config(content: str, filename: str | None = None) -> dict[str, Any]:
     raw_urls: list[str] = []
     seen: set[str] = set()
     for match in URL_PATTERN.findall(text):
-        candidate = match.rstrip(".,);]")
+        candidate = match.rstrip("\"'.,);]")
         try:
             candidate = validate_source_url(candidate)
         except UnsafeSourceUrl:
