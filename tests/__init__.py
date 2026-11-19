@@ -1,0 +1,1 @@
+"""MediaHub test package."""

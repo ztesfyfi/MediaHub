@@ -25,4 +25,4 @@ jobs:
       - name: 编译检查
         run: python -m compileall -q app tests
       - name: 单元测试
-        run: pytest -q
+        run: python -m pytest -q
