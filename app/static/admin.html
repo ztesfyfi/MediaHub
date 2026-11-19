@@ -12,17 +12,19 @@
     .panel{background:#192435;border:1px solid #2b3b51;border-radius:14px;padding:18px;margin-top:18px}
     .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
     label{display:block;font-size:13px;color:#b8c5d7;margin-bottom:6px}
-    input,select,button{font:inherit;border-radius:8px;border:1px solid #3a4d66;padding:10px;background:#111c2b;color:#edf3fb;width:100%}
+    input,select,button,textarea{font:inherit;border-radius:8px;border:1px solid #3a4d66;padding:10px;background:#111c2b;color:#edf3fb;width:100%}
+    textarea{min-height:180px;resize:vertical;font-family:ui-monospace,monospace}
     button{cursor:pointer;background:#2563eb;border:0;font-weight:600}button.secondary{background:#334155}
     .toolbar{display:flex;gap:8px;align-items:center}.toolbar button{width:auto}
     table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #2b3b51;overflow-wrap:anywhere}
     th{color:#9fb0c5;font-size:13px}.empty{padding:24px;text-align:center;color:#9aa8bb}.notice{margin-top:12px;min-height:22px;color:#fbbf24}
+    .summary{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.chip{background:#26364b;border-radius:20px;padding:6px 10px;font-size:13px}
     @media(max-width:640px){body{padding:14px}table{font-size:13px}.hide-mobile{display:none}}
   </style>
 </head>
 <body>
   <header class="top">
-    <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · 第一阶段</div></div>
+    <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · Phase 2 开发中</div></div>
     <div class="toolbar"><button id="tokenButton" class="secondary" type="button">设置管理员令牌</button><button id="refreshButton" type="button">刷新</button></div>
   </header>
 
@@ -42,6 +44,18 @@
       <p class="notice" id="notice" role="status"></p>
       <button type="submit">加入候选池</button>
     </form>
+  </section>
+
+  <section class="panel">
+    <h2>配置文件预览解析</h2>
+    <p class="muted">粘贴 TVBox JSON、YAML、XML 或普通文本。此功能只在本机服务端解析你提交的内容，不会请求其中的远程地址，也不会执行 JAR、JS 或 ext 脚本。</p>
+    <div class="grid">
+      <div><label for="configFilename">文件名（可选）</label><input id="configFilename" placeholder="例如：tvbox.json"></div>
+    </div>
+    <label for="configContent" style="margin-top:12px">配置内容</label>
+    <textarea id="configContent" placeholder='{"sites":[{"key":"demo","name":"示例站","type":0,"api":"https://example.com/api.php/provide/vod/"}]}'></textarea>
+    <div class="toolbar" style="margin-top:10px"><button id="previewButton" type="button">解析预览</button><button id="clearPreviewButton" type="button" class="secondary">清空</button></div>
+    <div id="previewResult" aria-live="polite"></div>
   </section>
 
   <section class="panel">
@@ -86,6 +100,60 @@
       })});
       $("sourceForm").reset(); setNotice("已加入候选池。"); loadSources();
     } catch (error) { setNotice(error.message); }
+  });
+  $("previewButton").addEventListener("click", async () => {
+    const output = $("previewResult");
+    output.textContent = "正在解析……";
+    try {
+      const result = await api("/api/v1/imports/preview", {method:"POST", body:JSON.stringify({
+        filename:$("configFilename").value.trim() || null,
+        content:$("configContent").value
+      })});
+      output.replaceChildren();
+      const summary = document.createElement("div"); summary.className = "summary";
+      for (const label of [
+        "格式：" + result.detected_format,
+        "类型：" + result.detected_type,
+        "识别站点：" + result.site_count,
+        "发现 URL：" + result.discovered_urls.length
+      ]) {
+        const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = label; summary.appendChild(chip);
+      }
+      output.appendChild(summary);
+      const message = document.createElement("p"); message.className = "muted";
+      message.textContent = result.message; output.appendChild(message);
+      if (result.sites.length) {
+        const table = document.createElement("table");
+        const head = document.createElement("thead");
+        head.innerHTML = "<tr><th>站点名称</th><th>类型</th><th>API 地址</th><th>能力/依赖</th></tr>";
+        table.appendChild(head);
+        const body = document.createElement("tbody");
+        for (const site of result.sites) {
+          const tr = document.createElement("tr");
+          for (const value of [
+            site.name,
+            String(site.type),
+            site.api,
+            (site.searchable ? "搜索 " : "") + (site.quickSearch ? "快速搜索 " : "") +
+              (site.filterable ? "筛选 " : "") + (site.jar_present ? "含 JAR " : "") +
+              (site.ext_present ? "含 ext" : "")
+          ]) {
+            const td = document.createElement("td"); td.textContent = value || "—"; tr.appendChild(td);
+          }
+          body.appendChild(tr);
+        }
+        table.appendChild(body); output.appendChild(table);
+      } else {
+        const empty = document.createElement("p"); empty.className = "muted";
+        empty.textContent = "没有识别到标准 sites 列表。发现的公开 URL：" + (result.discovered_urls.join("、") || "无");
+        output.appendChild(empty);
+      }
+    } catch (error) {
+      output.textContent = "解析失败：" + error.message;
+    }
+  });
+  $("clearPreviewButton").addEventListener("click", () => {
+    $("configFilename").value = ""; $("configContent").value = ""; $("previewResult").replaceChildren();
   });
   async function loadSources() {
     const holder = $("sourceList"); holder.className = "empty"; holder.textContent = "正在加载……";
