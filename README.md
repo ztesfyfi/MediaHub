@@ -2,121 +2,72 @@
 
 MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布中心。项目目标不是简单拼接 TVBox JSON，而是把公开影视接口、TVBox 配置和用户提供的网盘分享整理成可管理、可追踪、可分级的统一资源目录，再为兼容客户端生成稳定入口。
 
-> 当前版本：Phase 1 · 项目骨架与接口来源管理。网盘解析、自动发现、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中，请勿将当前版本当作完整影视服务。
+> 当前版本：Phase 2 · 来源管理、TVBox 配置解析和远程配置预览开发中。网盘解析、自动发现、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
 
 ## 当前已实现
 
-- FastAPI 应用与健康检查接口。
-- SQLite 数据库初始化与基础数据模型。
-- 接口来源新增、列表、查看、修改、软停用 API。
-- 来源类型、候选/正式/隔离/停用状态管理。
-- 管理 API 使用独立管理员令牌保护。
-- 初步 URL 输入校验：仅允许 HTTP/HTTPS，拒绝本地/私有 IP、localhost、URL 用户信息等明显危险输入。
-- 简单中文管理页面。
-- Docker Compose、环境变量模板、GitHub Actions 基础检查。
-- 中文架构和安全说明。
+- FastAPI、SQLite WAL、健康检查和管理员令牌保护。
+- 接口来源新增、列表、详情、修改、软停用 API。
+- 中文管理页面和 Docker Compose 部署。
+- 本地 JSON/YAML/XML 配置解析与预览。
+- TVBox 配置字段识别：sites、parses、doh、rules、lives、headers、spider、wallpaper、logo、ads。
+- 支持识别 `csp_XXX` 自定义爬虫 API，不再误判为普通 URL。
+- 远程配置预览 API：模拟 okhttp User-Agent，限制重定向、端口、响应大小和超时；DNS 解析结果必须全部为公网地址。
+- Spider/JAR/JS/ext 只记录元数据，不下载、不执行；远程预览不自动入库。
 
-## 技术栈
+## 远程配置预览
 
-- Python 3.12
-- FastAPI + Pydantic Settings
-- SQLAlchemy 2
-- SQLite（WAL）
-- Docker Compose
-- Cloudflare Tunnel（可选）
+管理 API：`POST /api/v1/imports/remote-preview`
+
+~~~bash
+curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
+  -H "X-Admin-Token: YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"http://example.com/tvbox.json"}'
+~~~
+
+请求头模拟 TVBox 常见客户端：
+- User-Agent: `okhttp/3.12.1`
+- Accept: `*/*`
+- Connection: `keep-alive`
+
+安全限制：
+- 仅 HTTP/HTTPS，且仅允许 80/443 端口。
+- 最多跟随 5 次重定向，每一跳重新校验 URL 和 DNS。
+- 拒绝 DNS 解析中出现任何非公网 IP 的主机。
+- 使用自定义 DNS resolver 将连接固定到已验证的公网 IP，避免连接阶段再次解析到内网。
+- 连接超时 5 秒，总超时 15 秒，响应最多 1 MB。
+- 不使用环境代理，不携带用户 Cookie 或认证信息。
+- 远程预览只返回解析结果，不会自动创建来源或资源记录。
 
 ## 快速开始：Docker
 
-1. 在 NAS 上克隆仓库：
-
-   ~~~bash
-   git clone https://github.com/ztesfyfi/MediaHub.git
-   cd MediaHub
-   ~~~
-
-2. 创建环境文件并生成管理员令牌：
-
-   ~~~bash
-   cp .env.example .env
-   openssl rand -hex 32
-   ~~~
-
-   将生成的随机值填入 .env 的 MEDIAHUB_ADMIN_TOKEN。不要把 .env 提交到 Git。
-
-3. 启动：
-
-   ~~~bash
-   docker compose up -d --build
-   docker compose logs -f mediahub
-   ~~~
-
-4. 打开本机管理页面：http://NAS-IP:8000/admin
-
-   页面首次打开会要求输入管理员令牌。API 文档位于 /docs，健康检查位于 /health/ready。
-
-默认 Compose 只绑定 NAS 的回环地址 127.0.0.1:8000。局域网访问时，可按自己的网络环境调整 compose.yaml 的 ports；不要在未完成访问控制和 HTTPS 配置前直接暴露到公网。
-
-## Cloudflare Tunnel（可选）
-
-在 Cloudflare Zero Trust 中创建 Tunnel，并为服务配置指向 http://mediahub:8000 的 Public Hostname。然后设置环境变量 MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN，并启动可选服务：
-
 ~~~bash
-docker compose --profile tunnel up -d
+git clone https://github.com/ztesfyfi/MediaHub.git
+cd MediaHub
+cp .env.example .env
+openssl rand -hex 32
+# 将随机值填入 .env 的 MEDIAHUB_ADMIN_TOKEN
+docker compose up -d --build
 ~~~
 
-建议管理域名使用 Cloudflare Access；电视配置入口后续使用独立随机订阅令牌，不使用需要交互登录的 Access 页面。当前版本尚未实现 TVBox 订阅端点，暂时不要把该服务作为电视配置源。
+打开 `http://NAS-IP:8000/admin`。默认 Compose 只绑定 NAS 回环地址 `127.0.0.1:8000`。公网管理建议使用 Cloudflare Access。
 
 ## 管理 API
 
-所有 /api/v1 管理接口都需要请求头 X-Admin-Token。
+所有管理接口需要请求头 `X-Admin-Token`。
 
-- GET /api/v1/sources：来源列表
-- POST /api/v1/sources：新增来源
-- GET /api/v1/sources/{id}：来源详情
-- PATCH /api/v1/sources/{id}：修改来源
-- DELETE /api/v1/sources/{id}：软停用来源
-- GET /health/live：进程存活检查
-- GET /health/ready：数据库就绪检查
-
-新增来源示例：
-
-~~~bash
-curl -X POST http://127.0.0.1:8000/api/v1/sources \
-  -H "X-Admin-Token: YOUR_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"示例 CMS","source_type":"cms_json","url":"https://example.com/api.php/provide/vod/"}'
-~~~
-
-## 开发与测试
-
-~~~bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements-dev.txt
-MEDIAHUB_ADMIN_TOKEN=dev-token uvicorn app.main:app --reload
-pytest -q
-~~~
-
-本地运行前请设置 MEDIAHUB_ADMIN_TOKEN。默认数据库路径为 ./data/mediahub.db。
-
-## 开发路线
-
-1. Phase 1：项目骨架、数据库、接口来源管理与部署基础。
-2. Phase 2：接口格式识别、配置仓库导入、来源安全探测与健康检测。
-3. Phase 3：阿里云盘、夸克、百度网盘、UC、115、123 云盘分享接入。
-4. Phase 4：影视作品识别、季集归一化、跨来源去重和多版本管理。
-5. Phase 5：内容/来源/画质/用户四级分类、统一影视 API 和 TVBox 配置生成。
-6. Phase 6：自动采集调度、权限完善、备份恢复、监控和发布优化。
+- `GET /api/v1/sources`：来源列表
+- `POST /api/v1/sources`：新增来源
+- `POST /api/v1/imports/preview`：本地配置内容预览
+- `POST /api/v1/imports/remote-preview`：远程配置读取与预览
+- `GET /health/live`：进程存活检查
+- `GET /health/ready`：数据库就绪检查
 
 ## 重要边界
 
-- “自动发现”仅针对公开、可访问且允许使用的来源，不承诺发现互联网上全部接口。
+- 只处理公开、可访问且允许使用的来源，不承诺全网穷尽。
 - 不绕过付费、登录、访问控制、DRM 或平台限制。
-- 第三方 JAR/JS 不会默认执行。
-- 分享链接、提取码、Token 等敏感数据后续必须加密存储并脱敏展示。
-- URL 入库校验不是完整 SSRF 防护。任何未来的自动探测器都必须在连接前解析并校验 DNS 结果、固定目标 IP、验证每次重定向，并拒绝回环/私网/链路本地/保留地址。
-- 播放优先使用来源平台授权提供的直连能力；不把未授权媒体内容重新分发到 NAS 或 Cloudflare。
-
-## 项目状态
-
-这是一个持续开发中的个人项目。当前阶段优先保证数据模型、采集安全和后续扩展能力，不以“功能数量”代替真实可用性。
+- 第三方 Spider/JAR/JS 不会默认下载或执行。
+- 远程配置内容属于不可信输入；预览不等于接口可用性验证。
+- 媒体播放优先使用来源平台授权提供的直连能力，不把媒体流转发到 NAS 或 Cloudflare。

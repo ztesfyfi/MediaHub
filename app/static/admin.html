@@ -47,6 +47,14 @@
   </section>
 
   <section class="panel">
+    <h2>远程 TVBox 配置读取</h2>
+    <p class="muted">模拟 TVBox 常见 okhttp 请求头，安全跟随重定向并预览配置。仅预览，不会自动导入或执行第三方扩展。</p>
+    <div class="grid"><div><label for="remoteUrl">配置 URL</label><input id="remoteUrl" type="url" value="http://new.999888123.xyz/" placeholder="https://example.com/tvbox.json"></div></div>
+    <div class="toolbar" style="margin-top:10px"><button id="remotePreviewButton" type="button">模拟 TVBox 读取</button></div>
+    <div id="remotePreviewResult" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
     <h2>配置文件预览解析</h2>
     <p class="muted">粘贴 TVBox JSON、YAML、XML 或普通文本。此功能只在本机服务端解析你提交的内容，不会请求其中的远程地址，也不会执行 JAR、JS 或 ext 脚本。</p>
     <div class="grid">
@@ -100,6 +108,56 @@
       })});
       $("sourceForm").reset(); setNotice("已加入候选池。"); loadSources();
     } catch (error) { setNotice(error.message); }
+  });
+  $("remotePreviewButton").addEventListener("click", async () => {
+    const output = $("remotePreviewResult");
+    output.textContent = "正在模拟 TVBox 请求并安全读取……";
+    try {
+      const result = await api("/api/v1/imports/remote-preview", {method:"POST", body:JSON.stringify({
+        url:$("remoteUrl").value.trim()
+      })});
+      output.replaceChildren();
+      const fetchInfo = document.createElement("p"); fetchInfo.className = "muted";
+      fetchInfo.textContent = "HTTP " + result.fetch.status_code + " · " + result.fetch.content_type +
+        " · " + result.fetch.content_length + " 字节 · 最终地址：" + result.fetch.final_url +
+        " · 重定向：" + result.fetch.redirects.length;
+      output.appendChild(fetchInfo);
+      const preview = result.preview;
+      const summary = document.createElement("div"); summary.className = "summary";
+      for (const label of ["格式：" + preview.detected_format, "类型：" + preview.detected_type,
+        "站点：" + preview.site_count, "解析接口：" + preview.section_counts.parses,
+        "直播源：" + preview.section_counts.lives, "规则：" + preview.section_counts.rules]) {
+        const chip = document.createElement("span"); chip.className = "chip";
+        chip.textContent = label; summary.appendChild(chip);
+      }
+      output.appendChild(summary);
+      const fields = document.createElement("p"); fields.className = "muted";
+      fields.textContent = "识别字段：" + preview.top_level_fields.join("、") +
+        "。配置 SHA-256：" + preview.content_sha256;
+      output.appendChild(fields);
+      if (preview.sites.length) {
+        const table = document.createElement("table");
+        const head = document.createElement("thead");
+        head.innerHTML = "<tr><th>站点名称</th><th>API 类型</th><th>API / 插件标识</th><th>能力</th></tr>";
+        table.appendChild(head);
+        const body = document.createElement("tbody");
+        for (const site of preview.sites) {
+          const tr = document.createElement("tr");
+          const capability = (site.searchable ? "搜索 " : "") + (site.quickSearch ? "快速搜索 " : "") +
+            (site.filterable ? "筛选 " : "") + (site.jar_present ? "含 JAR " : "") +
+            (site.ext_present ? "含 ext" : "");
+          for (const value of [site.name, site.api_kind, site.api, capability]) {
+            const td = document.createElement("td"); td.textContent = value || "—"; tr.appendChild(td);
+          }
+          body.appendChild(tr);
+        }
+        table.appendChild(body); output.appendChild(table);
+      }
+      const warning = document.createElement("p"); warning.className = "muted";
+      warning.textContent = preview.message; output.appendChild(warning);
+    } catch (error) {
+      output.textContent = "远程读取失败：" + error.message;
+    }
   });
   $("previewButton").addEventListener("click", async () => {
     const output = $("previewResult");
