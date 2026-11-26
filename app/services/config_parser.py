@@ -9,7 +9,7 @@ import yaml
 from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 MAX_CONFIG_BYTES = 1_000_000
-URL_PATTERN = re.compile("https?://[^\\\\s<>]+", re.IGNORECASE)
+URL_PATTERN = re.compile(r"https?://[^\s<>]+", re.IGNORECASE)
 MAX_ITEMS = 500
 
 
@@ -99,7 +99,7 @@ def preview_config(content: str, filename: str | None = None) -> dict[str, Any]:
     if len(encoded) > MAX_CONFIG_BYTES:
         raise ValueError("配置内容超过 1 MB 限制")
 
-    text = content.lstrip("\\ufeff").strip()
+    text = content.lstrip("\ufeff").strip()
     suffix = (filename or "").lower().rsplit(".", 1)[-1] if "." in (filename or "") else ""
     document: Any = None
     detected_format = "unknown"
