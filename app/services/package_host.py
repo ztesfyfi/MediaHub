@@ -167,9 +167,9 @@ def publish_version(storage_root: Path, package_id: str, version_id: str, config
     return {"package_id": package_id, "version_id": version_id, "config_url": f"/tvbox/{package_id}/config.json", "asset_base": f"/tvbox/{package_id}/files/"}
 
 
-def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_id: str) -> Any:
+def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_id: str, version_id: str) -> Any:
     if isinstance(value, dict):
-        return {k: _rewrite_reference(v, version_dir, config_dir, package_id) for k, v in value.items()}
+        return {k: _rewrite_reference(v, version_dir, config_dir, package_id, version_id) for k, v in value.items()}
     if isinstance(value, list):
         return [_rewrite_reference(v, version_dir, config_dir, package_id) for v in value]
     if not isinstance(value, str) or not value.strip():
@@ -199,7 +199,7 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
         return value
     relative = candidate.relative_to(version_dir.resolve()).as_posix()
     from urllib.parse import quote
-    url = f"/tvbox/{package_id}/files/{quote(relative, safe='/')}"
+    url = f"/tvbox/{package_id}/v/{version_id}/files/{quote(relative, safe='/')}"
     return ";".join([url, *parts[1:]]) if len(parts) > 1 else url
 
 
@@ -220,12 +220,20 @@ def load_published_config(storage_root: Path, package_id: str) -> tuple[dict[str
         data = json.loads(config_path.read_text("utf-8-sig"))
     except (ValueError, OSError, json.JSONDecodeError) as exc:
         raise PackageError("在线配置文件无法读取") from exc
-    rewritten = _rewrite_reference(data, version_dir, config_path.parent, package_id)
+    rewritten = _rewrite_reference(data, version_dir, config_path.parent, package_id, version_id)
     return rewritten, version_dir
 
 
-def resolve_package_file(storage_root: Path, package_id: str, relative_path: str) -> Path:
-    _, version_dir = load_published_config(storage_root, package_id)
+def resolve_package_file(storage_root: Path, package_id: str, version_id: str, relative_path: str) -> Path:
+    _validate_package_id(package_id)
+    if len(version_id) != 12 or any(c not in "0123456789abcdef" for c in version_id):
+        raise PackageError("配置包版本 ID 无效")
+    root = storage_root / package_id
+    manifest = _load_manifest(root)
+    version = next((v for v in manifest.get("versions", []) if v.get("version_id") == version_id and v.get("published")), None)
+    if not version:
+        raise PackageError("配置包版本不存在或尚未发布")
+    version_dir = root / "versions" / version_id
     from urllib.parse import unquote
     clean = unquote(relative_path)
     member = _safe_member(clean)
