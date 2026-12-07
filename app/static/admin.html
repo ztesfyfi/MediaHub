@@ -94,7 +94,7 @@
   }
   function setToken() {
     const value = window.prompt("输入 .env 中的 MEDIAHUB_ADMIN_TOKEN：");
-    if (value) { sessionStorage.setItem(tokenKey, value.trim()); loadSources(); }
+    if (value) { sessionStorage.setItem(tokenKey, value.trim()); loadSources(); loadPackages(); }
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
