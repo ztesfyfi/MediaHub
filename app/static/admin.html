@@ -55,6 +55,18 @@
   </section>
 
   <section class="panel">
+    <h2>本地 ZIP 配置包转在线</h2>
+    <p class="muted">上传包含 TVBox JSON 和配套文件的 ZIP。系统会安全解压并识别主配置；选择配置后发布，生成电视端可直接填写的在线链接。上传新版本时填写已有配置包 ID。</p>
+    <div class="grid">
+      <div><label for="packageZip">ZIP 配置包</label><input id="packageZip" type="file" accept=".zip,application/zip"></div>
+      <div><label for="existingPackageId">已有配置包 ID（留空则新建）</label><input id="existingPackageId" placeholder="更新已有配置时填写 32 位 ID"></div>
+    </div>
+    <div class="toolbar" style="margin-top:10px"><button id="uploadPackageButton" type="button">上传并扫描 ZIP</button></div>
+    <div id="packageUploadResult" aria-live="polite"></div>
+    <div id="packageList" class="muted" style="margin-top:12px"></div>
+  </section>
+
+  <section class="panel">
     <h2>配置文件预览解析</h2>
     <p class="muted">粘贴 TVBox JSON、YAML、XML 或普通文本。此功能只在本机服务端解析你提交的内容，不会请求其中的远程地址，也不会执行 JAR、JS 或 ext 脚本。</p>
     <div class="grid">
