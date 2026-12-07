@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     admin_token: str = ""
     log_level: str = "INFO"
     package_storage_dir: str = "/data/packages"
+    public_base_url: str = ""
 
 
 @lru_cache
