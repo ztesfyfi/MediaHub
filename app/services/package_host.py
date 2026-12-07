@@ -150,6 +150,7 @@ async def ingest_zip(storage_root: Path, upload: UploadFile, package_id: str | N
 
 
 def publish_version(storage_root: Path, package_id: str, version_id: str, config_path: str) -> dict[str, Any]:
+    _validate_package_id(package_id)
     root = storage_root / package_id
     manifest = _load_manifest(root)
     version = next((v for v in manifest["versions"] if v["version_id"] == version_id), None)
@@ -178,8 +179,9 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
     # Preserve TVBox checksum suffixes such as spider.jar;md5;HASH.
     parts = value.split(";")
     reference = parts[0].strip()
-    if not reference or reference.startswith(("/", "#")):
+    if not reference or reference.startswith("#"):
         return value
+    reference = reference.lstrip("/")
     try:
         candidate = (config_dir / reference).resolve()
         base = version_dir.resolve()
@@ -202,6 +204,7 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
 
 
 def load_published_config(storage_root: Path, package_id: str) -> tuple[dict[str, Any], Path]:
+    _validate_package_id(package_id)
     root = storage_root / package_id
     manifest = _load_manifest(root)
     version_id = manifest.get("current_version")
