@@ -140,6 +140,11 @@ async def ingest_zip(storage_root: Path, upload: UploadFile, package_id: str | N
         manifest["display_name"] = manifest.get("display_name") or Path(upload.filename or "TVBox 配置包").stem[:120]
         _save_manifest(root, manifest)
         return {"package_id": raw_id, **record}
+    except (zipfile.BadZipFile, OSError, RuntimeError, EOFError) as exc:
+        shutil.rmtree(version_dir, ignore_errors=True)
+        if not any(versions_root.iterdir()):
+            shutil.rmtree(root, ignore_errors=True)
+        raise PackageError("ZIP 格式无效、损坏或读取失败") from exc
     except Exception:
         shutil.rmtree(version_dir, ignore_errors=True)
         if not any(versions_root.iterdir()):
