@@ -211,7 +211,7 @@
               version_id:result.version_id, config_path:select.value
             })
           });
-          const url = window.location.origin + published.config_url;
+          const url = published.public_url || (window.location.origin + published.config_url);
           const link = document.createElement("p");
           const anchor = document.createElement("a"); anchor.href = url;
           anchor.target = "_blank"; anchor.rel = "noopener"; anchor.textContent = url;
