@@ -164,7 +164,7 @@ def publish_version(storage_root: Path, package_id: str, version_id: str, config
     version["published"] = True
     version["config_path"] = config_path
     _save_manifest(root, manifest)
-    return {"package_id": package_id, "version_id": version_id, "config_url": f"/tvbox/{package_id}/config.json", "asset_base": f"/tvbox/{package_id}/files/"}
+    return {"package_id": package_id, "version_id": version_id, "config_url": f"/tvbox/{package_id}/config.json", "asset_base": f"/tvbox/{package_id}/v/{version_id}/files/"}
 
 
 def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_id: str, version_id: str) -> Any:
