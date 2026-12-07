@@ -50,7 +50,7 @@ def test_upload_publish_and_serve_local_assets(tmp_path: Path):
     assert published["config_url"].endswith("/config.json")
 
     rewritten, _ = load_published_config(tmp_path, result["package_id"])
-    assert rewritten["spider"].startswith(f"/tvbox/{result['package_id']}/files/")
+    assert rewritten["spider"].startswith(f"/tvbox/{result['package_id']}/v/{result['version_id']}/files/")
     assert rewritten["spider"].endswith(";md5;abc123")
     assert rewritten["wallpaper"].startswith(f"/tvbox/{result['package_id']}/files/")
     assert resolve_package_file(tmp_path, result["package_id"], "spider/worker.jar").read_bytes() == b"jar-placeholder"
