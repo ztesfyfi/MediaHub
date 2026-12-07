@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from typing import Any
 
@@ -89,4 +88,4 @@ def public_package_file(package_id: str, version_id: str, relative_path: str) ->
         path = resolve_package_file(STORAGE_ROOT, package_id, version_id, relative_path)
     except PackageError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return FileResponse(path, filename=path.name, headers={"Cache-Control": "public, max-age=3600"})
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"})
