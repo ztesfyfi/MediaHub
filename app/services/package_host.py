@@ -31,7 +31,7 @@ def _safe_member(name: str) -> PurePosixPath:
     return path
 
 
-def _load_manifest(root: Path) -> dict[str, Any]:
+def _validate_package_id(package_id: str) -> None:\n    if len(package_id) != 32 or any(c not in "0123456789abcdef" for c in package_id):\n        raise PackageError("配置包 ID 无效")\n\n\ndef _load_manifest(root: Path) -> dict[str, Any]:
     path = root / "manifest.json"
     if not path.exists():
         return {"package_id": root.name, "display_name": "TVBox 配置包", "versions": [], "current_version": None}
