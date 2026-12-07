@@ -79,8 +79,6 @@ def public_config(package_id: str, request: Request) -> JSONResponse:
             return [absolute(v) for v in value]
         if isinstance(value, str) and value.startswith(f"/tvbox/{package_id}/v/"):
             return base + value
-        if isinstance(value, str) and value.startswith(f"/tvbox/{package_id}/files/") is False and ";md5;" in value:
-            return value
         return value
     return JSONResponse(absolute(data), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
