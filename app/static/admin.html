@@ -159,7 +159,102 @@
       output.textContent = "远程读取失败：" + error.message;
     }
   });
-  $("previewButton").addEventListener("click", async () => {
+
+  let uploadedPackage = null;
+  $("uploadPackageButton").addEventListener("click", async () => {
+    const file = $("packageZip").files[0];
+    const output = $("packageUploadResult");
+    if (!file) { output.textContent = "请先选择 ZIP 文件。"; return; }
+    output.textContent = "正在上传、检查并解压……";
+    try {
+      const form = new FormData(); form.append("file", file);
+      const existingId = $("existingPackageId").value.trim();
+      if (existingId) form.append("package_id", existingId);
+      const response = await fetch("/api/v1/packages/upload", {
+        method:"POST", headers:{"X-Admin-Token":getToken()}, body:form
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "ZIP 上传失败");
+      uploadedPackage = result;
+      output.replaceChildren();
+      const summary = document.createElement("p");
+      summary.textContent = "上传成功 · 配置包 ID：" + result.package_id +
+        " · 文件：" + result.file_count + " · 解压：" + result.expanded_bytes + " 字节";
+      output.appendChild(summary);
+      const label = document.createElement("label"); label.textContent = "选择主配置文件";
+      const select = document.createElement("select"); select.id = "packageConfigSelect";
+      for (const item of result.configs) {
+        const option = document.createElement("option"); option.value = item.path;
+        option.textContent = item.path + "（" + item.site_count + " 个站点）";
+        select.appendChild(option);
+      }
+      output.append(label, select);
+      const publish = document.createElement("button"); publish.type = "button";
+      publish.style.marginTop = "10px"; publish.textContent = "发布为在线配置";
+      publish.addEventListener("click", async () => {
+        publish.disabled = true; publish.textContent = "正在发布……";
+        try {
+          const published = await api("/api/v1/packages/" + result.package_id + "/publish", {
+            method:"POST", body:JSON.stringify({
+              version_id:result.version_id, config_path:select.value
+            })
+          });
+          const url = window.location.origin + published.config_url;
+          const link = document.createElement("p");
+          const anchor = document.createElement("a"); anchor.href = url;
+          anchor.target = "_blank"; anchor.rel = "noopener"; anchor.textContent = url;
+          link.append("发布成功，TVBox 配置链接：", anchor);
+          output.appendChild(link);
+          const copy = document.createElement("button"); copy.type = "button";
+          copy.className = "secondary"; copy.textContent = "复制配置链接";
+          copy.addEventListener("click", () => navigator.clipboard.writeText(url));
+          output.appendChild(copy);
+          loadPackages();
+        } catch (error) { output.append("发布失败：" + error.message); }
+        finally { publish.disabled = false; publish.textContent = "发布为在线配置"; }
+      });
+      output.appendChild(publish);
+      loadPackages();
+    } catch (error) { output.textContent = "上传失败：" + error.message; }
+  });
+  async function loadPackages() {
+    const holder = $("packageList");
+    try {
+      const rows = await api("/api/v1/packages");
+      holder.replaceChildren();
+      if (!rows.length) { holder.textContent = "尚无已上传配置包。"; return; }
+      const table = document.createElement("table");
+      const head = document.createElement("thead");
+      head.innerHTML = "<tr><th>配置包</th><th>版本</th><th>发布状态</th><th>操作</th></tr>";
+      table.appendChild(head);
+      const body = document.createElement("tbody");
+      for (const row of rows) {
+        for (const version of row.versions) {
+          const tr = document.createElement("tr");
+          for (const value of [row.display_name || row.package_id, version.version_id,
+            version.version_id === row.current_version ? "当前发布" : (version.published ? "历史版本" : "未发布")]) {
+            const td = document.createElement("td"); td.textContent = value; tr.appendChild(td);
+          }
+          const action = document.createElement("td");
+          if (version.published && version.config_path && version.version_id !== row.current_version) {
+            const button = document.createElement("button"); button.className = "secondary";
+            button.textContent = "回滚到此版本";
+            button.addEventListener("click", async () => {
+              if (!window.confirm("确定回滚到版本 " + version.version_id + "？")) return;
+              try {
+                await api("/api/v1/packages/" + row.package_id + "/rollback/" + version.version_id, {method:"POST"});
+                loadPackages();
+              } catch (error) { window.alert(error.message); }
+            });
+            action.appendChild(button);
+          } else action.textContent = "—";
+          tr.appendChild(action); body.appendChild(tr);
+        }
+      }
+      table.appendChild(body); holder.appendChild(table);
+    } catch (error) { holder.textContent = "配置包列表读取失败：" + error.message; }
+  }
+\n  $("previewButton").addEventListener("click", async () => {
     const output = $("previewResult");
     output.textContent = "正在解析……";
     try {
@@ -249,7 +344,7 @@
     }
   }
   if (!getToken()) setToken();
-  else loadSources();
+  else { loadSources(); loadPackages(); }
 })();
 </script>
 </body>
