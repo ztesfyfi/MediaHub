@@ -43,7 +43,10 @@ def package_publish(package_id: str, payload: dict[str, str], request: Request) 
     version_id = payload.get("version_id", "")
     config_path = payload.get("config_path", "")
     try:
-        result = publish_version(STORAGE_ROOT, package_id, version_id, config_path)\n        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")\n        result["public_url"] = base + result["config_url"]\n        return result
+        result = publish_version(STORAGE_ROOT, package_id, version_id, config_path)
+        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")
+        result["public_url"] = base + result["config_url"]
+        return result
     except PackageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -58,7 +61,10 @@ def package_rollback(package_id: str, version_id: str, request: Request) -> dict
         version = next((v for v in package["versions"] if v["version_id"] == version_id and v.get("published")), None)
         if not version or not version.get("config_path"):
             raise PackageError("该版本尚未发布，不能回滚")
-        result = publish_version(STORAGE_ROOT, package_id, version_id, version["config_path"])\n        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")\n        result["public_url"] = base + result["config_url"]\n        return result
+        result = publish_version(STORAGE_ROOT, package_id, version_id, version["config_path"])
+        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")
+        result["public_url"] = base + result["config_url"]
+        return result
     except PackageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
