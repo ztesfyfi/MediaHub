@@ -39,17 +39,17 @@ def packages_list() -> list[dict[str, Any]]:
 
 
 @admin_router.post("/{package_id}/publish")
-def package_publish(package_id: str, payload: dict[str, str]) -> dict[str, Any]:
+def package_publish(package_id: str, payload: dict[str, str], request: Request) -> dict[str, Any]:
     version_id = payload.get("version_id", "")
     config_path = payload.get("config_path", "")
     try:
-        return publish_version(STORAGE_ROOT, package_id, version_id, config_path)
+        result = publish_version(STORAGE_ROOT, package_id, version_id, config_path)\n        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")\n        result["public_url"] = base + result["config_url"]\n        return result
     except PackageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @admin_router.post("/{package_id}/rollback/{version_id}")
-def package_rollback(package_id: str, version_id: str) -> dict[str, Any]:
+def package_rollback(package_id: str, version_id: str, request: Request) -> dict[str, Any]:
     try:
         packages = list_packages(STORAGE_ROOT)
         package = next((p for p in packages if p["package_id"] == package_id), None)
@@ -58,7 +58,7 @@ def package_rollback(package_id: str, version_id: str) -> dict[str, Any]:
         version = next((v for v in package["versions"] if v["version_id"] == version_id and v.get("published")), None)
         if not version or not version.get("config_path"):
             raise PackageError("该版本尚未发布，不能回滚")
-        return publish_version(STORAGE_ROOT, package_id, version_id, version["config_path"])
+        result = publish_version(STORAGE_ROOT, package_id, version_id, version["config_path"])\n        base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")\n        result["public_url"] = base + result["config_url"]\n        return result
     except PackageError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
