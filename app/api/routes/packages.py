@@ -18,6 +18,7 @@ admin_router = APIRouter(
 )
 public_router = APIRouter(prefix="/tvbox", tags=["TVBox 在线配置"])
 STORAGE_ROOT = Path(settings.package_storage_dir)
+PUBLIC_BASE_URL = settings.public_base_url.rstrip("/")
 
 
 @admin_router.post("/upload")
@@ -69,7 +70,7 @@ def public_config(package_id: str, request: Request) -> JSONResponse:
         data, _ = load_published_config(STORAGE_ROOT, package_id)
     except PackageError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    base = str(request.base_url).rstrip("/")
+    base = PUBLIC_BASE_URL or str(request.base_url).rstrip("/")
     # Convert package-local asset paths into absolute URLs usable by TVBox clients.
     def absolute(value: Any) -> Any:
         if isinstance(value, dict):
