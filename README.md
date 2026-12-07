@@ -60,7 +60,7 @@ docker compose up -d --build
 - `GET /api/v1/sources`：来源列表
 - `POST /api/v1/sources`：新增来源
 - `POST /api/v1/imports/preview`：本地配置内容预览
-- `POST /api/v1/imports/remote-preview`：远程配置读取与预览\n- `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）\n- `GET /api/v1/packages`：管理端配置包与版本列表\n- `POST /api/v1/packages/{id}/publish`：发布指定版本和主配置\n- `POST /api/v1/packages/{id}/rollback/{version}`：回滚历史版本\n- `GET /tvbox/{id}/config.json`：TVBox 在线配置（公开只读）\n- `GET /tvbox/{id}/files/{path}`：配置包配套文件（公开只读）
+- `POST /api/v1/imports/remote-preview`：远程配置读取与预览\n- `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）\n- `GET /api/v1/packages`：管理端配置包与版本列表\n- `POST /api/v1/packages/{id}/publish`：发布指定版本和主配置\n- `POST /api/v1/packages/{id}/rollback/{version}`：回滚历史版本\n- `GET /tvbox/{id}/config.json`：TVBox 在线配置（公开只读）\n- `GET /tvbox/{id}/v/{version}/files/{path}`：配置包配套文件（公开只读，按版本固定）
 - `GET /health/live`：进程存活检查
 - `GET /health/ready`：数据库就绪检查
 
