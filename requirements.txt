@@ -4,3 +4,5 @@ SQLAlchemy>=2.0,<3.0
 pydantic-settings>=2.7,<3.0
 PyYAML>=6.0,<7.0
 aiohttp>=3.11,<4.0
+
+python-multipart>=0.0.20,<1.0
