@@ -171,7 +171,7 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
     if isinstance(value, dict):
         return {k: _rewrite_reference(v, version_dir, config_dir, package_id, version_id) for k, v in value.items()}
     if isinstance(value, list):
-        return [_rewrite_reference(v, version_dir, config_dir, package_id) for v in value]
+        return [_rewrite_reference(v, version_dir, config_dir, package_id, version_id) for v in value]
     if not isinstance(value, str) or not value.strip():
         return value
     if value.startswith(("http://", "https://", "data:", "javascript:")):
