@@ -62,3 +62,8 @@ def test_upload_rejects_zip_slip(tmp_path: Path):
     with pytest.raises(PackageError):
         asyncio.run(ingest_zip(tmp_path, upload))
     assert not (tmp_path.parent / "escape.txt").exists()
+
+def test_upload_rejects_non_zip_content(tmp_path: Path):
+    upload = UploadFile(filename="broken.zip", file=io.BytesIO(b"not a zip archive"))
+    with pytest.raises(PackageError, match="ZIP 格式无效"):
+        asyncio.run(ingest_zip(tmp_path, upload))
