@@ -77,7 +77,7 @@ def public_config(package_id: str, request: Request) -> JSONResponse:
             return {k: absolute(v) for k, v in value.items()}
         if isinstance(value, list):
             return [absolute(v) for v in value]
-        if isinstance(value, str) and value.startswith(f"/tvbox/{package_id}/files/"):
+        if isinstance(value, str) and value.startswith(f"/tvbox/{package_id}/v/"):
             return base + value
         if isinstance(value, str) and value.startswith(f"/tvbox/{package_id}/files/") is False and ";md5;" in value:
             return value
@@ -85,10 +85,10 @@ def public_config(package_id: str, request: Request) -> JSONResponse:
     return JSONResponse(absolute(data), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
-@public_router.get("/{package_id}/files/{relative_path:path}")
-def public_package_file(package_id: str, relative_path: str) -> FileResponse:
+@public_router.get("/{package_id}/v/{version_id}/files/{relative_path:path}")
+def public_package_file(package_id: str, version_id: str, relative_path: str) -> FileResponse:
     try:
-        path = resolve_package_file(STORAGE_ROOT, package_id, relative_path)
+        path = resolve_package_file(STORAGE_ROOT, package_id, version_id, relative_path)
     except PackageError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return FileResponse(path, filename=path.name, headers={"Cache-Control": "public, max-age=3600"})
