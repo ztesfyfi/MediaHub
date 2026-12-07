@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
     log_level: str = "INFO"
+    package_storage_dir: str = "/data/packages"
 
 
 @lru_cache
