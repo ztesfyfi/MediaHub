@@ -72,7 +72,7 @@ openssl rand -hex 32
 docker compose up -d --build
 ~~~
 
-打开 `http://NAS-IP:8000/admin`。默认 Compose 只绑定 NAS 回环地址 `127.0.0.1:8000`。公网管理建议使用 Cloudflare Access。
+打开 `http://NAS-IP:9090/admin`。Compose 将 NAS 的 `9090` 端口映射到容器内部 `8000`；如使用 Cloudflare Tunnel，容器间仍访问 `http://mediahub:8000`。公网管理建议使用 Cloudflare Access。
 
 ## 管理 API
 
