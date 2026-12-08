@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import zipfile
+from urllib.parse import unquote
 from pathlib import Path
 
 import pytest
@@ -94,7 +95,7 @@ def test_full_multi_repository_manifest_rewrites_local_urls(tmp_path: Path):
     rewritten, _ = load_published_config(tmp_path, result["package_id"])
     local_url = rewritten["urls"][0]["url"]
     assert local_url.startswith(f"/tvbox/{result['package_id']}/v/{result['version_id']}/files/")
-    assert local_url.endswith("幸福年年/小米/api.json")
+    assert unquote(local_url).endswith("幸福年年/小米/api.json")
     assert rewritten["urls"][1]["url"] == "https://example.com/tvbox.json"
 
 
