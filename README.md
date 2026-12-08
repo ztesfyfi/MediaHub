@@ -13,7 +13,9 @@ MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布
 - TVBox 配置字段识别：sites、parses、doh、rules、lives、headers、spider、wallpaper、logo、ads。
 - 支持识别 `csp_XXX` 自定义爬虫 API，不再误判为普通 URL。
 - 远程配置预览 API：模拟 okhttp User-Agent，限制重定向、端口、响应大小和超时；DNS 解析结果必须全部为公网地址。
-- Spider/JAR/JS/ext 不会在 NAS 服务端执行。\n- 本地 ZIP 配置包上传、目录结构保留、主配置识别、在线发布和版本回滚。\n- ZIP 内相对路径会在发布时转换为 MediaHub 在线资源地址；原始文件保留在 NAS 数据目录。
+- Spider/JAR/JS/ext 不会在 NAS 服务端执行。
+- 本地 ZIP 配置包上传、目录结构保留、主配置识别、在线发布和版本回滚。
+- ZIP 内相对路径会在发布时转换为 MediaHub 在线资源地址；原始文件保留在 NAS 数据目录。
 
 ## 远程配置预览
 
@@ -40,7 +42,26 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 - 不使用环境代理，不携带用户 Cookie 或认证信息。
 - 远程预览只返回解析结果，不会自动创建来源或资源记录。
 
-## 本地 ZIP 配置包转在线\n\n管理页面「本地 ZIP 配置包转在线」支持上传 ZIP（压缩包最大 100 MB，解压后最大 250 MB、最多 2000 个文件、单文件最大 30 MB）。系统会检查路径穿越、符号链接、加密 ZIP 和异常压缩率，然后扫描包含 `sites` 数组的 JSON/TXT 配置。\n\n1. 上传 ZIP，等待扫描完成。\n2. 如果包里有多个 TVBox 配置，选择要发布的主配置。\n3. 点击「发布为在线配置」，复制生成的 `/tvbox/{配置包ID}/config.json` 链接到 TVBox。\n4. 更新同一配置包时，把已有的 32 位配置包 ID 填入「已有配置包 ID」；新版本不会覆盖旧版本，可以回滚到历史发布版本。\n\n配套 JAR、JS、图片等文件会作为静态文件托管，不会在 MediaHub 服务端运行。JSON 中指向 ZIP 内文件的相对路径会转换成在线资源地址；外部 URL、插件标识和未知字段尽量原样保留。若配置引用 ZIP 中不存在的文件，转换无法凭空修复该依赖。\n\n建议通过 Cloudflare Tunnel 使用 HTTPS 域名，并在 `.env` 设置 `MEDIAHUB_PUBLIC_BASE_URL=https://你的配置域名`，确保配置中的配套资源地址是外网可访问的绝对 HTTPS URL。\n\n## 快速开始：Docker
+## 本地 ZIP 配置包转在线（Full 模式）
+
+管理页面「本地 ZIP 配置包转在线」默认按 Full 完整包方式处理 ZIP：保留原始目录结构和所有可读取文件，不只抽取某一个 `api.json`。压缩包最大 100 MB，解压后最大 250 MB、最多 2000 个文件、单文件最大 30 MB。
+
+支持两类入口：
+
+- **TVBox 单仓配置**：包含 `sites` 数组的 JSON。
+- **多仓入口清单**：包含 `urls` 数组、并引用本地 `clan://localhost/...` 或 `file://localhost/...` 仓库的 JSON/TXT，例如 `xvsc.json`、`zcdvs.txt`。
+
+Full 模式发布多仓清单时，会把包内的本地仓库地址转换为 MediaHub 的版本化 HTTPS 资源地址；清单中的外部 HTTP/HTTPS 仓库地址保持原样。每个仓库的 `api.json`、JAR、JS、ext、图片、直播列表等文件按原目录托管，仓库配置中的相对路径仍按原目录结构解析。
+
+1. 上传 ZIP，等待文件扫描。
+2. 优先选择标记为「完整多仓入口」的配置；如果只想发布单仓，再选择对应的 `api.json`。
+3. 点击「发布为在线配置」，把生成的 `/tvbox/{配置包ID}/config.json` 地址填入 TVBox。
+4. 更新时填写已有配置包 ID。每个版本独立保存，配套资源 URL 固定到对应版本，可回滚历史版本。
+
+如果 ZIP 内个别文件损坏，系统会跳过该文件并在管理页列出路径，不会因此丢弃其他可读取文件。引用缺失文件的仓库资源会返回 404，需要补齐文件或修复配置。Spider/JAR/JS/PHP 等文件只作为静态资源托管，MediaHub 不会执行它们。
+
+建议通过 Cloudflare Tunnel 使用 HTTPS 域名，并在 `.env` 设置 `MEDIAHUB_PUBLIC_BASE_URL=https://你的配置域名`，确保生成的配置和配套资源链接可以从 TVBox 客户端访问。
+## 快速开始：Docker
 
 ~~~bash
 git clone https://github.com/ztesfyfi/MediaHub.git
@@ -60,7 +81,13 @@ docker compose up -d --build
 - `GET /api/v1/sources`：来源列表
 - `POST /api/v1/sources`：新增来源
 - `POST /api/v1/imports/preview`：本地配置内容预览
-- `POST /api/v1/imports/remote-preview`：远程配置读取与预览\n- `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）\n- `GET /api/v1/packages`：管理端配置包与版本列表\n- `POST /api/v1/packages/{id}/publish`：发布指定版本和主配置\n- `POST /api/v1/packages/{id}/rollback/{version}`：回滚历史版本\n- `GET /tvbox/{id}/config.json`：TVBox 在线配置（公开只读）\n- `GET /tvbox/{id}/v/{version}/files/{path}`：配置包配套文件（公开只读，按版本固定）
+- `POST /api/v1/imports/remote-preview`：远程配置读取与预览
+- `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）
+- `GET /api/v1/packages`：管理端配置包与版本列表
+- `POST /api/v1/packages/{id}/publish`：发布指定版本和主配置
+- `POST /api/v1/packages/{id}/rollback/{version}`：回滚历史版本
+- `GET /tvbox/{id}/config.json`：TVBox 在线配置（公开只读）
+- `GET /tvbox/{id}/v/{version}/files/{path}`：配置包配套文件（公开只读，按版本固定）
 - `GET /health/live`：进程存活检查
 - `GET /health/ready`：数据库就绪检查
 
