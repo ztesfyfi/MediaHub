@@ -84,6 +84,7 @@ async def ingest_zip(storage_root: Path, upload: UploadFile, package_id: str | N
     version_dir.mkdir()
     archive_path = version_dir / "original.zip"
     total = 0
+    unreadable_files: list[dict[str, str]] = []
     try:
         size = 0
         with archive_path.open("wb") as target:
@@ -133,6 +134,9 @@ async def ingest_zip(storage_root: Path, upload: UploadFile, package_id: str | N
             "expanded_bytes": total,
             "file_count": sum(1 for p in version_dir.rglob("*") if p.is_file()),
             "configs": configs,
+            "unreadable_files": unreadable_files,
+            "warnings": [f"有 {len(unreadable_files)} 个文件读取失败，已跳过"] if unreadable_files else [],
+            "conversion_mode": "full",
             "published": False,
         }
         manifest["versions"].append(record)
