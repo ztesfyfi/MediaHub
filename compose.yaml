@@ -1,20 +1,20 @@
 services:
   mediahub:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: mediahub:local
+    image: ghcr.io/ztesfyfi/mediahub:latest
     container_name: mediahub
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
+      MEDIAHUB_APP_NAME: MediaHub
+      MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
+      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在飞牛项目环境变量中设置 MEDIAHUB_ADMIN_TOKEN}
+      MEDIAHUB_PACKAGE_STORAGE_DIR: /data/packages
+      MEDIAHUB_PUBLIC_BASE_URL: ${MEDIAHUB_PUBLIC_BASE_URL:-}
+      MEDIAHUB_LOG_LEVEL: INFO
     ports:
-      # NAS 通过 9090 访问，容器内部仍使用 8000。
       - "9090:8000"
     volumes:
-      - ./data:/data
+      - mediahub_data:/data
     healthcheck:
       test:
         - CMD
@@ -38,15 +38,18 @@ services:
       mediahub:
         condition: service_healthy
     environment:
-      TUNNEL_TOKEN: $MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN
+      TUNNEL_TOKEN: ${MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN:-}
     entrypoint:
       - /bin/sh
       - -ec
       - |
         if [ -z "$$TUNNEL_TOKEN" ]; then
-          echo "MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN 未设置"
+          echo "请设置 MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN"
           exit 1
         fi
         exec cloudflared tunnel --no-autoupdate run --token "$$TUNNEL_TOKEN"
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  mediahub_data:
