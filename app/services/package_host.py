@@ -259,7 +259,7 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
         candidate.relative_to(base)
     except (OSError, ValueError):
         return value
-    if not candidate.is_file():
+    if not candidate.is_file() and parsed.scheme not in {"clan", "file"}:
         return value
     relative = candidate.relative_to(version_dir.resolve()).as_posix()
     from urllib.parse import quote
