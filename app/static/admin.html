@@ -190,14 +190,23 @@
       uploadedPackage = result;
       output.replaceChildren();
       const summary = document.createElement("p");
-      summary.textContent = "上传成功 · 配置包 ID：" + result.package_id +
+      summary.textContent = "完整包上传成功 · 配置包 ID：" + result.package_id +
         " · 文件：" + result.file_count + " · 解压：" + result.expanded_bytes + " 字节";
+      if (result.unreadable_files && result.unreadable_files.length) {
+        const warning = document.createElement("p");
+        warning.textContent = "注意：有 " + result.unreadable_files.length +
+          " 个损坏文件已跳过：" + result.unreadable_files.map(item => item.path).join("、");
+        warning.setAttribute("role", "status");
+        output.appendChild(warning);
+      }
       output.appendChild(summary);
       const label = document.createElement("label"); label.textContent = "选择主配置文件";
       const select = document.createElement("select"); select.id = "packageConfigSelect";
       for (const item of result.configs) {
         const option = document.createElement("option"); option.value = item.path;
-        option.textContent = item.path + "（" + item.site_count + " 个站点）";
+        option.textContent = item.path + (item.kind === "multi_repository_manifest"
+          ? "（完整多仓入口 · 本地 " + item.local_repository_count + " 仓 / 在线 " + item.remote_repository_count + " 仓）"
+          : "（" + item.site_count + " 个站点）");
         select.appendChild(option);
       }
       output.append(label, select);
