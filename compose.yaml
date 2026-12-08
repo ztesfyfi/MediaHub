@@ -1,20 +1,23 @@
 services:
   mediahub:
-    image: ghcr.io/ztesfyfi/mediahub:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mediahub:local
     container_name: mediahub
     restart: unless-stopped
     environment:
       MEDIAHUB_APP_NAME: MediaHub
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在飞牛项目环境变量中设置 MEDIAHUB_ADMIN_TOKEN}
+      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请设置 MEDIAHUB_ADMIN_TOKEN}
       MEDIAHUB_PACKAGE_STORAGE_DIR: /data/packages
       MEDIAHUB_PUBLIC_BASE_URL: ${MEDIAHUB_PUBLIC_BASE_URL:-}
       MEDIAHUB_LOG_LEVEL: INFO
     ports:
       - "9090:8000"
     volumes:
-      - mediahub_data:/data
+      - ./data:/data
     healthcheck:
       test:
         - CMD
@@ -27,29 +30,3 @@ services:
       start_period: 20s
     security_opt:
       - no-new-privileges:true
-
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: mediahub-cloudflared
-    restart: unless-stopped
-    profiles:
-      - tunnel
-    depends_on:
-      mediahub:
-        condition: service_healthy
-    environment:
-      TUNNEL_TOKEN: ${MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN:-}
-    entrypoint:
-      - /bin/sh
-      - -ec
-      - |
-        if [ -z "$$TUNNEL_TOKEN" ]; then
-          echo "请设置 MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN"
-          exit 1
-        fi
-        exec cloudflared tunnel --no-autoupdate run --token "$$TUNNEL_TOKEN"
-    security_opt:
-      - no-new-privileges:true
-
-volumes:
-  mediahub_data:
