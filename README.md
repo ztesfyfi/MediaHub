@@ -61,18 +61,28 @@ Full 模式发布多仓清单时，会把包内的本地仓库地址转换为 Me
 如果 ZIP 内个别文件损坏，系统会跳过该文件并在管理页列出路径，不会因此丢弃其他可读取文件。引用缺失文件的仓库资源会返回 404，需要补齐文件或修复配置。Spider/JAR/JS/PHP 等文件只作为静态资源托管，MediaHub 不会执行它们。
 
 建议通过 Cloudflare Tunnel 使用 HTTPS 域名，并在 `.env` 设置 `MEDIAHUB_PUBLIC_BASE_URL=https://你的配置域名`，确保生成的配置和配套资源链接可以从 TVBox 客户端访问。
-## 快速开始：Docker
+## 飞牛 NAS Docker 项目部署（推荐）
 
-~~~bash
-git clone https://github.com/ztesfyfi/MediaHub.git
-cd MediaHub
-cp .env.example .env
-openssl rand -hex 32
-# 将随机值填入 .env 的 MEDIAHUB_ADMIN_TOKEN
-docker compose up -d --build
-~~~
+项目已提供预构建 Docker 镜像，飞牛 NAS 无需在本机安装 Git、无需构建镜像。
 
-打开 `http://NAS-IP:9090/admin`。Compose 将 NAS 的 `9090` 端口映射到容器内部 `8000`；如使用 Cloudflare Tunnel，容器间仍访问 `http://mediahub:8000`。公网管理建议使用 Cloudflare Access。
+1. 在飞牛 NAS 的「Docker」应用中进入「项目」并新建项目。
+2. 选择通过 Compose 内容创建，将仓库中的 `compose.yaml` 内容粘贴进去。
+3. 在项目环境变量中添加：
+   - `MEDIAHUB_ADMIN_TOKEN`：设置一串自己生成的长随机密码（建议至少 32 位）。
+   - `MEDIAHUB_PUBLIC_BASE_URL`：可先留空；配置好 HTTPS 域名后再填写，例如 `https://tv.example.com`。
+4. 部署项目，等待镜像自动拉取并启动。
+5. 浏览器访问 `http://飞牛NAS的IP:9090/admin`。
+
+数据保存在 Docker 命名卷 `mediahub_data`，删除并重建容器不会清空数据库和上传的配置包。需要迁移或备份时，请备份该卷。
+
+### Cloudflare Tunnel（可选）
+
+如果希望通过 Cloudflare Tunnel 对外提供 TVBox 配置链接，可在项目环境变量中增加 `MEDIAHUB_CLOUDFLARE_TUNNEL_TOKEN`，并在 Compose 项目启动配置中启用 `tunnel` profile。Cloudflare Tunnel 的 Public Hostname 服务地址应指向 `http://mediahub:8000`。管理后台建议额外使用 Cloudflare Access 保护。
+
+### Docker 镜像自动更新
+
+每次推送应用代码到 main 分支后，GitHub Actions 会构建并发布 `ghcr.io/ztesfyfi/mediahub:latest`（amd64/arm64）。构建完成后，在飞牛 NAS 项目中执行拉取最新镜像并重新部署即可。
+
 
 ## 管理 API
 
