@@ -11,8 +11,8 @@ services:
     environment:
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
     ports:
-      # 默认仅监听 NAS 本机；需要局域网访问时再按需调整。
-      - "127.0.0.1:8000:8000"
+      # NAS 通过 9090 访问，容器内部仍使用 8000。
+      - "9090:8000"
     volumes:
       - ./data:/data
     healthcheck:
