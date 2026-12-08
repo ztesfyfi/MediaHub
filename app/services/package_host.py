@@ -4,6 +4,7 @@ import shutil
 import stat
 import uuid
 import zipfile
+from urllib.parse import unquote, urlsplit
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -60,13 +61,45 @@ def _find_configs(version_dir: Path) -> list[dict[str, Any]]:
             data = json.loads(path.read_text("utf-8-sig"))
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
-        if isinstance(data, dict) and isinstance(data.get("sites"), list):
+        if not isinstance(data, dict):
+            continue
+        relative = path.relative_to(version_dir).as_posix()
+        if isinstance(data.get("sites"), list):
             candidates.append({
-                "path": path.relative_to(version_dir).as_posix(),
+                "path": relative,
+                "kind": "tvbox_config",
                 "site_count": len(data["sites"]),
+                "repository_count": 0,
+                "local_repository_count": 0,
+                "remote_repository_count": 0,
                 "name": str(data.get("name") or path.stem)[:120],
                 "fields": sorted(str(k) for k in data.keys()),
             })
+            continue
+        urls = data.get("urls")
+        if isinstance(urls, list):
+            local_count = 0
+            remote_count = 0
+            for item in urls:
+                if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                    continue
+                parsed = urlsplit(item["url"].strip())
+                if parsed.scheme in {"clan", "file"} and parsed.hostname in {"localhost", ""}:
+                    local_count += 1
+                elif parsed.scheme in {"http", "https"}:
+                    remote_count += 1
+            if local_count:
+                candidates.append({
+                    "path": relative,
+                    "kind": "multi_repository_manifest",
+                    "site_count": 0,
+                    "repository_count": len(urls),
+                    "local_repository_count": local_count,
+                    "remote_repository_count": remote_count,
+                    "name": str(data.get("name") or f"{path.stem}（多仓入口）")[:120],
+                    "fields": sorted(str(k) for k in data.keys()),
+                })
+    candidates.sort(key=lambda item: (0 if item["kind"] == "multi_repository_manifest" else 1, item["path"]))
     return candidates
 
 
@@ -115,18 +148,30 @@ async def ingest_zip(storage_root: Path, upload: UploadFile, package_id: str | N
                 total += info.file_size
                 if total > MAX_EXPANDED_BYTES:
                     raise PackageError("解压后总大小超过 250 MB")
+            seen_names: set[str] = set()
             for info in infos:
                 if info.is_dir():
                     continue
                 member = _safe_member(info.filename)
+                normalized_name = member.as_posix()
+                if normalized_name in seen_names:
+                    raise PackageError(f"ZIP 包含重复文件路径：{normalized_name}")
+                seen_names.add(normalized_name)
                 destination = version_dir.joinpath(*member.parts)
                 destination.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(info) as source, destination.open("wb") as target:
-                    shutil.copyfileobj(source, target, length=1024 * 1024)
+                try:
+                    with archive.open(info) as source, destination.open("wb") as target:
+                        shutil.copyfileobj(source, target, length=1024 * 1024)
+                except (zipfile.BadZipFile, OSError, RuntimeError, EOFError):
+                    destination.unlink(missing_ok=True)
+                    unreadable_files.append({
+                        "path": normalized_name,
+                        "reason": "压缩包内该文件的数据损坏或无法读取",
+                    })
         archive_path.unlink(missing_ok=True)
         configs = _find_configs(version_dir)
         if not configs:
-            raise PackageError("ZIP 中没有找到包含 sites 数组的 TVBox JSON 配置")
+            raise PackageError("ZIP 中没有找到可识别的 TVBox 主配置或多仓清单")
         record = {
             "version_id": version_id,
             "uploaded_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
@@ -185,25 +230,35 @@ def _rewrite_reference(value: Any, version_dir: Path, config_dir: Path, package_
         return value
     if value.startswith(("http://", "https://", "data:", "javascript:")):
         return value
-    # Preserve TVBox checksum suffixes such as spider.jar;md5;HASH.
     parts = value.split(";")
     reference = parts[0].strip()
     if not reference or reference.startswith("#"):
         return value
-    reference = reference.lstrip("/")
+
+    parsed = urlsplit(reference)
+    if parsed.scheme in {"clan", "file"}:
+        if parsed.hostname not in {"localhost", ""}:
+            return value
+        reference = unquote(parsed.path).lstrip("/")
+        if not reference:
+            return value
+    elif parsed.scheme:
+        return value
+    else:
+        reference = unquote(reference).lstrip("/")
+
     try:
-        candidate = (config_dir / reference).resolve()
         base = version_dir.resolve()
+        if parsed.scheme in {"clan", "file"}:
+            candidate = (version_dir / reference).resolve()
+        else:
+            candidate = (config_dir / reference).resolve()
+            candidate.relative_to(base)
+            if not candidate.is_file():
+                candidate = (version_dir / reference).resolve()
         candidate.relative_to(base)
     except (OSError, ValueError):
         return value
-    if not candidate.is_file():
-        # Some packages reference files from their root while config is nested.
-        try:
-            candidate = (version_dir / reference).resolve()
-            candidate.relative_to(base)
-        except (OSError, ValueError):
-            return value
     if not candidate.is_file():
         return value
     relative = candidate.relative_to(version_dir.resolve()).as_posix()
