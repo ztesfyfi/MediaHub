@@ -4,15 +4,34 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_admin
-from app.api.schemas import SourceCreate, SourceRead, SourceUpdate
+from app.api.schemas import ProbeResult, SourceCreate, SourceRead, SourceUpdate
 from app.db import get_db
-from app.models import Source
+from app.models import Source, SourceCheck
+from app.services.probe import LEVEL_BASIC, probe_source
 
 router = APIRouter(
     prefix="/sources",
     tags=["接口来源"],
     dependencies=[Depends(require_admin)],
 )
+
+
+def _fill_last_check(db: Session, sources: list[Source]) -> None:
+    """为来源列表填充最近一次检测状态（单条 SQL，避免 N+1）。"""
+    if not sources:
+        return
+    ids = [s.id for s in sources]
+    latest = db.execute(
+        select(SourceCheck.source_id, SourceCheck.status)
+        .where(SourceCheck.source_id.in_(ids))
+        .order_by(SourceCheck.source_id, SourceCheck.checked_at.desc())
+    ).all()
+    latest_map: dict[int, str] = {}
+    for source_id, check_status in latest:
+        if source_id not in latest_map:
+            latest_map[source_id] = check_status
+    for source in sources:
+        source.last_check_status = latest_map.get(source.id)
 
 
 @router.get("", response_model=list[SourceRead])
@@ -28,7 +47,9 @@ def list_sources(
         statement = statement.where(Source.status == status_filter)
     if source_type:
         statement = statement.where(Source.source_type == source_type)
-    return list(db.scalars(statement).all())
+    sources = list(db.scalars(statement).all())
+    _fill_last_check(db, sources)
+    return sources
 
 
 @router.post("", response_model=SourceRead, status_code=status.HTTP_201_CREATED)
@@ -57,7 +78,68 @@ def get_source(source_id: int, db: Session = Depends(get_db)) -> Source:
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="来源不存在")
+    _fill_last_check(db, [source])
     return source
+
+
+def _record_check(db: Session, source: Source, result: dict) -> None:
+    """把检测结果写入 source_checks 并更新来源的最近检测信息。"""
+    from app.models import utc_now
+
+    check = SourceCheck(
+        source_id=source.id,
+        level=result["level"],
+        status=result["status"],
+        http_status=result.get("http_status"),
+        response_ms=result.get("response_ms"),
+        message=result.get("message"),
+    )
+    db.add(check)
+    source.last_checked_at = utc_now()
+    source.last_check_level = result["level"]
+    source.last_check_status = result["status"]
+    # 可达即回到候选池；不可达则隔离，便于人工复核。不自动启用为 active。
+    if result["status"] == "ok" and source.status == "quarantined":
+        source.status = "candidate"
+        source.enabled = True
+    elif result["status"] == "fail" and source.status == "active":
+        source.status = "quarantined"
+    db.commit()
+
+
+@router.post("/{source_id}/probe", response_model=ProbeResult)
+async def probe_single_source(
+    source_id: int,
+    level: str = Query(default=LEVEL_BASIC, pattern="^(L1|L2)$"),
+    db: Session = Depends(get_db),
+) -> ProbeResult:
+    """对单个来源执行可用性检测并记录结果。"""
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="来源不存在")
+    result = await probe_source(source.url, level=level)
+    _record_check(db, source, result)
+    return ProbeResult(**result, recorded=True)
+
+
+@router.post("/probe-all", response_model=list[ProbeResult])
+async def probe_all_sources(
+    level: str = Query(default=LEVEL_BASIC, pattern="^(L1|L2)$"),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> list[ProbeResult]:
+    """批量检测来源（按更新时间取前 limit 个），逐条顺序执行以避免对端压力。"""
+    sources = list(
+        db.scalars(
+            select(Source).where(Source.enabled.is_(True)).order_by(Source.updated_at.desc()).limit(limit)
+        ).all()
+    )
+    results: list[ProbeResult] = []
+    for source in sources:
+        result = await probe_source(source.url, level=level)
+        _record_check(db, source, result)
+        results.append(ProbeResult(**result, recorded=True))
+    return results
 
 
 @router.patch("/{source_id}", response_model=SourceRead)

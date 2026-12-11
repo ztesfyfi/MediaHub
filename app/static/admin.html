@@ -25,7 +25,7 @@
 <body>
   <header class="top">
     <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · Phase 2 开发中</div></div>
-    <div class="toolbar"><button id="tokenButton" class="secondary" type="button">设置管理员令牌</button><button id="refreshButton" type="button">刷新</button></div>
+    <div class="toolbar"><input id="tokenInput" type="password" placeholder="管理员令牌" autocomplete="off" style="max-width:220px"><button id="tokenButton" class="secondary" type="button">保存令牌</button><button id="refreshButton" type="button">刷新</button></div>
   </header>
 
   <section class="panel">
@@ -49,7 +49,7 @@
   <section class="panel">
     <h2>远程 TVBox 配置读取</h2>
     <p class="muted">模拟 TVBox 常见 okhttp 请求头，安全跟随重定向并预览配置。仅预览，不会自动导入或执行第三方扩展。</p>
-    <div class="grid"><div><label for="remoteUrl">配置 URL</label><input id="remoteUrl" type="url" value="http://new.999888123.xyz/" placeholder="https://example.com/tvbox.json"></div></div>
+    <div class="grid"><div><label for="remoteUrl">配置 URL</label><input id="remoteUrl" type="url" value="" placeholder="https://example.com/tvbox.json"></div></div>
     <div class="toolbar" style="margin-top:10px"><button id="remotePreviewButton" type="button">模拟 TVBox 读取</button></div>
     <div id="remotePreviewResult" aria-live="polite"></div>
   </section>
@@ -82,6 +82,8 @@
     <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
       <select id="statusFilter" style="max-width:180px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select>
     </div>
+    <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button></div>
+    <div id="probeResult" class="muted" style="margin-top:8px"></div>
     <div id="sourceList" class="empty">正在加载……</div>
   </section>
 <script>
@@ -105,12 +107,29 @@
     return response.json();
   }
   function setToken() {
-    const value = window.prompt("输入 .env 中的 MEDIAHUB_ADMIN_TOKEN：");
-    if (value) { sessionStorage.setItem(tokenKey, value.trim()); loadSources(); loadPackages(); }
+    const value = $("tokenInput").value.trim();
+    if (!value) { setNotice("请先输入管理员令牌"); return; }
+    sessionStorage.setItem(tokenKey, value);
+    $("tokenInput").value = "";
+    setNotice("管理员令牌已保存到当前会话。");
+    loadSources(); loadPackages();
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
   $("statusFilter").addEventListener("change", loadSources);
+  $("probeAllButton").addEventListener("click", async () => {
+    const event = $("probeAllButton");
+    const output = $("probeResult");
+    event.disabled = true; output.textContent = "正在批量检测，请稍候……";
+    try {
+      const results = await api("/api/v1/sources/probe-all?level=L1", {method:"POST"});
+      const ok = results.filter(r => r.status === "ok").length;
+      output.textContent = "批量检测完成：" + ok + "/" + results.length +
+        " 个可用。平均延迟 " + (results.length ? Math.round(results.reduce((s,r) => s + r.response_ms, 0) / results.length) : 0) + "ms。";
+      loadSources();
+    } catch (error) { output.textContent = "批量检测失败：" + error.message; }
+    finally { event.disabled = false; }
+  });
   $("sourceForm").addEventListener("submit", async (event) => {
     event.preventDefault(); setNotice("");
     try {
@@ -275,7 +294,7 @@
       table.appendChild(body); holder.appendChild(table);
     } catch (error) { holder.textContent = "配置包列表读取失败：" + error.message; }
   }
-\n  $("previewButton").addEventListener("click", async () => {
+  $("previewButton").addEventListener("click", async () => {
     const output = $("previewResult");
     output.textContent = "正在解析……";
     try {
@@ -337,7 +356,7 @@
       if (!rows.length) { holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; return; }
       const table = document.createElement("table");
       const head = document.createElement("thead");
-      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>操作</th></tr>";
+      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>最近检测</th><th>操作</th></tr>";
       table.appendChild(head);
       const body = document.createElement("tbody");
       for (const row of rows) {
@@ -347,7 +366,24 @@
           if (value === row.url) td.className = "hide-mobile";
           tr.appendChild(td);
         }
+        const checkTd = document.createElement("td");
+        checkTd.textContent = row.last_check_status || "未检测";
+        tr.appendChild(checkTd);
         const action = document.createElement("td");
+        const probeBtn = document.createElement("button");
+        probeBtn.className = "secondary"; probeBtn.textContent = "检测";
+        probeBtn.style.marginRight = "6px";
+        probeBtn.addEventListener("click", async () => {
+          probeBtn.disabled = true; probeBtn.textContent = "检测中…";
+          try {
+            const result = await api("/api/v1/sources/" + row.id + "/probe?level=L1", {method:"POST"});
+            $("probeResult").textContent = row.name + "：" + result.status + " · HTTP " + result.http_status +
+              " · " + result.response_ms + "ms · " + result.message + "（" + (result.site_count || 0) + " 站点）";
+            loadSources();
+          } catch (error) { $("probeResult").textContent = "检测失败：" + error.message; }
+          finally { probeBtn.disabled = false; probeBtn.textContent = "检测"; }
+        });
+        action.appendChild(probeBtn);
         if (row.status !== "disabled") {
           const button = document.createElement("button"); button.className = "secondary"; button.textContent = "停用";
           button.addEventListener("click", async () => {
@@ -356,7 +392,7 @@
             catch (error) { window.alert(error.message); }
           });
           action.appendChild(button);
-        } else { action.textContent = "—"; }
+        }
         tr.appendChild(action); body.appendChild(tr);
       }
       table.appendChild(body); holder.className = ""; holder.replaceChildren(table);
@@ -364,8 +400,8 @@
       holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
     }
   }
-  if (!getToken()) setToken();
-  else { loadSources(); loadPackages(); }
+  if (getToken()) { loadSources(); loadPackages(); }
+  else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
 </body>

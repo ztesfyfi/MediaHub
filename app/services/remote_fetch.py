@@ -48,8 +48,13 @@ def _public_addresses(host: str, port: int) -> list[dict]:
 
 
 class PinnedPublicResolver(AbstractResolver):
+    """Resolver that returns pre-validated addresses, avoiding a second DNS lookup."""
+
+    def __init__(self, addresses: list[dict]):
+        self._addresses = addresses
+
     async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
-        return await asyncio.to_thread(_public_addresses, host, port)
+        return self._addresses
 
     async def close(self):
         return None
@@ -71,10 +76,11 @@ async def fetch_remote_config(url: str) -> dict:
         port = parsed.port or (443 if parsed.scheme == "https" else 80)
         if port not in ALLOWED_PORTS:
             raise UnsafeSourceUrl("远程配置只允许使用 80/443 端口")
-        # Resolve and reject unsafe answers before opening a socket. The connector
-        # uses this resolver for the actual connection, preventing a second DNS lookup.
-        await asyncio.to_thread(_public_addresses, parsed.hostname, port)
-        resolver = PinnedPublicResolver()
+        # Resolve once and reject unsafe answers before opening a socket. The same
+        # validated addresses are handed to the resolver for the actual connection,
+        # preventing both a second DNS lookup and DNS rebinding between the two.
+        addresses = await asyncio.to_thread(_public_addresses, parsed.hostname, port)
+        resolver = PinnedPublicResolver(addresses)
         connector = aiohttp.TCPConnector(
             resolver=resolver, use_dns_cache=False, ssl=True, limit=1
         )
@@ -96,8 +102,8 @@ async def fetch_remote_config(url: str) -> dict:
                         continue
                     if response.status < 200 or response.status >= 300:
                         raise ValueError(f"远程服务器返回 HTTP {response.status}")
-                    content_length = response.headers.get("Content-Length")
-                    if content_length and int(content_length) > MAX_RESPONSE_BYTES:
+                    content_length = response.headers.get("Content-Length", "").strip()
+                    if content_length.isdigit() and int(content_length) > MAX_RESPONSE_BYTES:
                         raise ValueError("远程配置超过 1 MB 限制")
                     chunks = []
                     size = 0

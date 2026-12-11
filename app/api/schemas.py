@@ -59,5 +59,20 @@ class SourceRead(BaseModel):
     notes: str | None
     last_checked_at: datetime | None
     last_check_level: str | None
+    last_check_status: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class ProbeResult(BaseModel):
+    status: str
+    level: str
+    http_status: int | None = None
+    response_ms: int
+    message: str
+    detected_format: str | None = None
+    detected_type: str | None = None
+    site_count: int = 0
+    searchable: bool | None = None
+    recorded: bool = True
+

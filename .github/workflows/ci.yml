@@ -24,5 +24,7 @@ jobs:
         run: pip install -r requirements-dev.txt
       - name: 编译检查
         run: python -m compileall -q app tests
+      - name: 代码风格检查 (ruff)
+        run: ruff check app tests
       - name: 单元测试
         run: python -m pytest -q

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -33,6 +33,9 @@ class Source(Base):
     checks: Mapped[list["SourceCheck"]] = relationship(
         back_populates="source", cascade="all, delete-orphan"
     )
+
+    # 非映射字段：由查询层填充最近一次检测状态，供 API 响应使用。
+    last_check_status: ClassVar[str | None] = None
 
 
 class SourceCheck(Base):

@@ -2,20 +2,55 @@
 
 MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布中心。项目目标不是简单拼接 TVBox JSON，而是把公开影视接口、TVBox 配置和用户提供的网盘分享整理成可管理、可追踪、可分级的统一资源目录，再为兼容客户端生成稳定入口。
 
-> 当前版本：Phase 2 · 来源管理、远程配置预览、本地 ZIP 配置包托管开发中。网盘解析、自动发现、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
+> 当前版本：0.4.0 · 来源管理、可用性检测、远程配置预览、本地 ZIP 配置包托管已实现。网盘解析、作品匹配、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
 
 ## 当前已实现
 
-- FastAPI、SQLite WAL、健康检查和管理员令牌保护。
+- FastAPI、SQLite WAL、健康检查和管理员令牌保护（含认证失败限流）。
 - 接口来源新增、列表、详情、修改、软停用 API。
+- **来源可用性检测**：单源 / 批量检测，分级 L1（连通性+格式）/ L2（含搜索能力），结果写入 `source_checks`，列表返回最近检测状态。
 - 中文管理页面和 Docker Compose 部署。
-- 本地 JSON/YAML/XML 配置解析与预览。
+- 本地 JSON/YAML/XML 配置解析与预览（XML 有元素数量/嵌套深度防护）。
 - TVBox 配置字段识别：sites、parses、doh、rules、lives、headers、spider、wallpaper、logo、ads。
 - 支持识别 `csp_XXX` 自定义爬虫 API，不再误判为普通 URL。
 - 远程配置预览 API：模拟 okhttp User-Agent，限制重定向、端口、响应大小和超时；DNS 解析结果必须全部为公网地址。
 - Spider/JAR/JS/ext 不会在 NAS 服务端执行。
 - 本地 ZIP 配置包上传、目录结构保留、主配置识别、在线发布和版本回滚。
 - ZIP 内相对路径会在发布时转换为 MediaHub 在线资源地址；原始文件保留在 NAS 数据目录。
+- Alembic 数据库迁移基础设施；生产环境默认关闭 `/docs`。
+
+## 来源可用性检测
+
+检测复用远程预览的安全边界（DNS 固定公网 IP、重定向逐跳校验、端口与大小限制），本身不引入新的出站请求逻辑。检测结果写入 `source_checks`，并更新来源的最近检测时间与状态；可达的隔离来源自动回到候选池，失效的正式来源转为隔离待复核（不会自动启用为正式）。
+
+- `level=L1`：连通性 + HTTP 状态 + 响应耗时 + 配置格式识别（默认）。
+- `level=L2`：在 L1 基础上追加搜索能力检测（`?wd=` 请求）。
+
+```
+# 检测单个来源
+curl -X POST "http://127.0.0.1:8000/api/v1/sources/1/probe?level=L1" \
+  -H "X-Admin-Token: YOUR_ADMIN_TOKEN"
+
+# 批量检测
+curl -X POST "http://127.0.0.1:8000/api/v1/sources/probe-all?level=L2" \
+  -H "X-Admin-Token: YOUR_ADMIN_TOKEN"
+```
+
+返回示例：
+
+```json
+{
+  "status": "ok",
+  "level": "L1",
+  "http_status": 200,
+  "response_ms": 312,
+  "message": "可访问且配置格式有效",
+  "detected_format": "json",
+  "detected_type": "tvbox_config",
+  "site_count": 12,
+  "recorded": true
+}
+```
 
 ## 远程配置预览
 
@@ -116,8 +151,10 @@ volumes:
 
 所有管理接口需要请求头 `X-Admin-Token`。
 
-- `GET /api/v1/sources`：来源列表
+- `GET /api/v1/sources`：来源列表（含 `last_check_status` 最近检测状态）
 - `POST /api/v1/sources`：新增来源
+- `POST /api/v1/sources/{id}/probe?level=L1|L2`：检测单个来源的可用性并记录
+- `POST /api/v1/sources/probe-all?level=L1|L2`：批量检测已启用来源
 - `POST /api/v1/imports/preview`：本地配置内容预览
 - `POST /api/v1/imports/remote-preview`：远程配置读取与预览
 - `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）

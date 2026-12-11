@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,18 +14,30 @@ from app.db import SessionLocal, init_db
 
 STATIC_DIR = Path(__file__).parent / "static"
 
+# 集中日志配置：级别由 MEDIAHUB_LOG_LEVEL 控制，格式统一便于 NAS 日志排查。
+logging.basicConfig(
+    level=getattr(logging, settings.log_level.upper(), logging.INFO),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("mediahub")
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    logger.info("MediaHub %s 启动完成（环境=%s）", settings.version, settings.environment)
     yield
+    logger.info("MediaHub 已停止")
 
 
 app = FastAPI(
     title=settings.app_name,
-    description="个人影视资源采集、管理与发布中心（开发中）",
-    version="0.3.0",
+    description="个人影视资源采集、管理与发布中心",
+    version=settings.version,
     lifespan=lifespan,
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
 app.include_router(sources_router, prefix="/api/v1")
@@ -37,8 +50,8 @@ app.include_router(packages_public_router)
 def index() -> dict[str, str]:
     return {
         "name": settings.app_name,
-        "version": "0.3.0",
-        "status": "development",
+        "version": settings.version,
+        "status": settings.environment,
         "admin": "/admin",
         "api_docs": "/docs",
         "health": "/health/ready",

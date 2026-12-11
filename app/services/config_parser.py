@@ -11,6 +11,9 @@ from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 MAX_CONFIG_BYTES = 1_000_000
 URL_PATTERN = re.compile(r"https?://[^\s<>]+", re.IGNORECASE)
 MAX_ITEMS = 500
+# XML 防护：限制元素总数与嵌套深度，避免深嵌套/实体膨胀类攻击耗尽资源。
+MAX_XML_ELEMENTS = 10_000
+MAX_XML_DEPTH = 100
 
 
 def _clean_text(value: Any, limit: int = 300) -> str | None:
@@ -107,10 +110,25 @@ def preview_config(content: str, filename: str | None = None) -> dict[str, Any]:
     if suffix == "xml" or text.startswith("<?xml") or text.startswith("<rss"):
         try:
             root = ET.fromstring(text)
+            # 统计元素数量与最大深度，超限则拒绝，防止恶意 XML 消耗资源。
+            element_count = 0
+            max_depth = 0
+            stack: list[tuple[ET.Element, int]] = [(root, 1)]
+            while stack:
+                node, depth = stack.pop()
+                element_count += 1
+                if element_count > MAX_XML_ELEMENTS:
+                    raise ValueError("XML 元素数量超过限制")
+                max_depth = max(max_depth, depth)
+                if max_depth > MAX_XML_DEPTH:
+                    raise ValueError("XML 嵌套深度超过限制")
+                stack.extend((child, depth + 1) for child in node)
             detected_format = "xml"
             document = {"xml_root": root.tag}
         except ET.ParseError as exc:
             parse_error = f"XML 解析失败：{exc}"
+        except ValueError as exc:
+            parse_error = f"XML 已拒绝：{exc}"
     else:
         try:
             document = json.loads(text)
