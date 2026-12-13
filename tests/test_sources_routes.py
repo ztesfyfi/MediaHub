@@ -89,3 +89,36 @@ def test_auth_failure_is_rate_limited(client):
         assert response.status_code == 401
     response = client.get("/api/v1/sources", headers={"X-Admin-Token": "wrong"})
     assert response.status_code == 429
+
+
+
+def test_bulk_import_text_creates_candidates_and_reports_duplicates(client):
+    _add_source(client, "已有来源", "https://example.com/existing.json")
+    response = client.post(
+        "/api/v1/sources/import-text",
+        headers=H,
+        json={
+            "content": (
+                "# source list\\n"
+                "Existing,https://example.com/existing.json\\n"
+                "New source|https://example.com/new.json\\n"
+                "not-a-url\\n"
+            ),
+            "source_type": "tvbox_config",
+            "source_group": "测试清单",
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["created"] == 1
+    assert result["duplicates"] == 1
+    assert result["invalid_count"] == 1
+    assert result["items"][0]["name"] == "New source"
+    assert result["errors"][0]["line"] == "4"
+
+    listed = client.get("/api/v1/sources", headers=H)
+    assert listed.status_code == 200
+    imported = next(row for row in listed.json() if row["url"] == "https://example.com/new.json")
+    assert imported["status"] == "candidate"
+    assert imported["source_group"] == "测试清单"
