@@ -24,6 +24,7 @@ class Source(Base):
     quality_score: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     quality_tier: Mapped[str] = mapped_column(String(20), nullable=False, default="unrated", index=True)
     duplicate_of: Mapped[int | None] = mapped_column(ForeignKey("sources.id"), nullable=True)
+    content_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -92,6 +92,8 @@ async def probe_source(url: str, level: str = LEVEL_BASIC) -> dict[str, Any]:
     result["detected_format"] = preview.get("detected_format")
     result["detected_type"] = preview.get("detected_type")
     result["site_count"] = preview.get("site_count", 0)
+    from app.services.quality import fingerprint_config_sites
+    result["content_fingerprint"] = fingerprint_config_sites(preview.get("sites", []))
 
     if preview.get("parse_error"):
         result["status"] = "warn"

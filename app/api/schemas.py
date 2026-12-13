@@ -59,6 +59,7 @@ class SourceRead(BaseModel):
     quality_score: int | None = None
     quality_tier: str = "unrated"
     duplicate_of: int | None = None
+    content_fingerprint: str | None = None
     notes: str | None
     last_checked_at: datetime | None
     last_check_level: str | None

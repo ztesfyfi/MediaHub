@@ -54,6 +54,7 @@ def init_db() -> None:
                 "quality_score": "INTEGER",
                 "quality_tier": "VARCHAR(20) NOT NULL DEFAULT 'unrated'",
                 "duplicate_of": "INTEGER",
+                "content_fingerprint": "VARCHAR(64)",
             },
             "source_checks": {
                 "site_count": "INTEGER NOT NULL DEFAULT 0",
@@ -69,6 +70,7 @@ def init_db() -> None:
                         connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_quality_score ON sources (quality_score)")
             connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_quality_tier ON sources (quality_tier)")
+            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_content_fingerprint ON sources (content_fingerprint)")
 
 
 def get_db() -> Generator[Session, None, None]:
