@@ -441,6 +441,15 @@ https://another.example/api.php/provide/vod/"></textarea>
           finally { probeBtn.disabled = false; probeBtn.textContent = "检测"; }
         });
         action.appendChild(probeBtn);
+        if (row.status !== "active" && row.quality_tier === "优选") {
+          const approve = document.createElement("button"); approve.textContent = "加入正式池";
+          approve.addEventListener("click", async () => {
+            if (!window.confirm("确认将“" + row.name + "”加入正式输出池？")) return;
+            try { await api("/api/v1/sources/" + row.id + "/promote", {method:"POST"}); loadSources(); }
+            catch (error) { window.alert(error.message); }
+          });
+          action.appendChild(approve);
+        }
         if (row.status !== "disabled") {
           const button = document.createElement("button"); button.className = "secondary"; button.textContent = "停用";
           button.addEventListener("click", async () => {
