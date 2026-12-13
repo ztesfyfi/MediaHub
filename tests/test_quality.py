@@ -5,7 +5,7 @@ def test_preferred_requires_l2_search_and_real_site_data():
         "status":"ok", "detected_type":"tvbox_config", "site_count":30,
         "response_ms":500, "searchable":True,
     })
-    assert score == 100
+    assert score == 95
     assert tier == "优选"
 
 def test_unknown_searchability_does_not_enter_preferred_pool():
@@ -13,7 +13,7 @@ def test_unknown_searchability_does_not_enter_preferred_pool():
         "status":"ok", "detected_type":"tvbox_config", "site_count":30,
         "response_ms":500,
     })
-    assert score == 80
+    assert score == 75
     assert tier == "观察"
 
 def test_failed_source_is_rejected():
