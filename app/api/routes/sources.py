@@ -269,3 +269,33 @@ def disable_source(source_id: int, db: Session = Depends(get_db)) -> Response:
     source.enabled = False
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/quality/summary")
+def quality_summary(db: Session = Depends(get_db)) -> dict:
+    from sqlalchemy import func
+    rows = db.execute(select(Source.quality_tier, func.count(Source.id)).group_by(Source.quality_tier)).all()
+    counts = {tier or "unrated": count for tier, count in rows}
+    return {
+        "total": sum(counts.values()),
+        "discovery_candidate": int(db.scalar(select(func.count(Source.id)).where(Source.status == "candidate")) or 0),
+        "preferred": int(counts.get("优选", 0)),
+        "active_output": int(db.scalar(select(func.count(Source.id)).where(Source.status == "active")) or 0),
+        "target_output": 50,
+        "unrated": int(counts.get("unrated", 0)),
+        "tiers": counts,
+        "policy": "完成 L2 搜索验证且评分达到 80 才能进入优选；正式输出必须人工确认。",
+    }
+
+
+@router.post("/{source_id}/promote")
+def promote_source(source_id: int, db: Session = Depends(get_db)) -> dict:
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="来源不存在")
+    if source.quality_tier != "优选" or source.quality_score is None or source.quality_score < 80:
+        raise HTTPException(status_code=409, detail="该来源尚未达到优选标准；请先完成 L2 检测并复核")
+    source.status = "active"
+    source.enabled = True
+    db.commit()
+    return {"id": source.id, "status": source.status, "quality_score": source.quality_score}
