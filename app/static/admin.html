@@ -47,6 +47,24 @@
   </section>
 
   <section class="panel">
+    <h2>批量导入接口来源</h2>
+    <p class="muted">支持每行一个 URL，或“名称,URL / 名称|URL”。以 # 或 ; 开头的行为注释。这里只登记候选来源，不会自动抓取或执行远程内容。</p>
+    <label for="bulkSourceText">来源清单（最多 500 条，512 KB）</label>
+    <textarea id="bulkSourceText" placeholder="# 名称,URL
+示例接口,https://example.com/tvbox.json
+https://another.example/api.php/provide/vod/"></textarea>
+    <div class="grid" style="margin-top:10px">
+      <div><label for="bulkSourceType">统一来源类型</label><select id="bulkSourceType">
+        <option value="tvbox_config">TVBox 配置</option><option value="cms_json">CMS JSON</option>
+        <option value="cms_xml">CMS XML</option><option value="other" selected>其他</option>
+      </select></div>
+      <div><label for="bulkSourceGroup">来源分组</label><input id="bulkSourceGroup" value="批量导入" maxlength="120"></div>
+    </div>
+    <div class="toolbar" style="margin-top:10px"><button id="bulkSourceButton" type="button">导入候选来源</button></div>
+    <div id="bulkSourceResult" class="muted" style="margin-top:10px" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
     <h2>远程 TVBox 配置读取</h2>
     <p class="muted">模拟 TVBox 常见 okhttp 请求头，安全跟随重定向并预览配置。仅预览，不会自动导入或执行第三方扩展。</p>
     <div class="grid"><div><label for="remoteUrl">配置 URL</label><input id="remoteUrl" type="url" value="" placeholder="https://example.com/tvbox.json"></div></div>
