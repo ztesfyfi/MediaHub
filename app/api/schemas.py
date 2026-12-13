@@ -56,6 +56,9 @@ class SourceRead(BaseModel):
     source_group: str | None
     status: str
     enabled: bool
+    quality_score: int | None = None
+    quality_tier: str = "unrated"
+    duplicate_of: int | None = None
     notes: str | None
     last_checked_at: datetime | None
     last_check_level: str | None
@@ -74,6 +77,8 @@ class ProbeResult(BaseModel):
     detected_type: str | None = None
     site_count: int = 0
     searchable: bool | None = None
+    quality_score: int | None = None
+    quality_tier: str | None = None
     recorded: bool = True
 
 

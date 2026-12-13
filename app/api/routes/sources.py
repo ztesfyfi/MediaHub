@@ -162,9 +162,32 @@ def _record_check(db: Session, source: Source, result: dict) -> None:
         status=result["status"],
         http_status=result.get("http_status"),
         response_ms=result.get("response_ms"),
+        site_count=result.get("site_count", 0),
+        searchable=result.get("searchable"),
+        detected_type=result.get("detected_type"),
         message=result.get("message"),
     )
     db.add(check)
+    from app.services.quality import score_source
+    source.quality_score, source.quality_tier = score_source(result)
+    if source.quality_tier == "淘汰":
+        source.status = "quarantined"
+        source.enabled = False
+    elif source.quality_tier == "优选":
+        # 评分只决定进入优选池；不会自动发布到正式配置。
+        if source.status == "quarantined":
+            source.status = "candidate"
+            source.enabled = True
+    source.source_metadata = {
+        **(source.source_metadata or {}),
+        "last_quality": {
+            "score": source.quality_score,
+            "tier": source.quality_tier,
+            "site_count": result.get("site_count", 0),
+            "searchable": result.get("searchable"),
+            "detected_type": result.get("detected_type"),
+        },
+    }
     source.last_checked_at = utc_now()
     source.last_check_level = result["level"]
     source.last_check_status = result["status"]
@@ -189,7 +212,7 @@ async def probe_single_source(
         raise HTTPException(status_code=404, detail="来源不存在")
     result = await probe_source(source.url, level=level)
     _record_check(db, source, result)
-    return ProbeResult(**result, recorded=True)
+    return ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True)
 
 
 @router.post("/probe-all", response_model=list[ProbeResult])
@@ -208,7 +231,7 @@ async def probe_all_sources(
     for source in sources:
         result = await probe_source(source.url, level=level)
         _record_check(db, source, result)
-        results.append(ProbeResult(**result, recorded=True))
+        results.append(ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True))
     return results
 
 

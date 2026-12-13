@@ -102,6 +102,7 @@ https://another.example/api.php/provide/vod/"></textarea>
     </div>
     <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button></div>
     <div id="probeResult" class="muted" style="margin-top:8px"></div>
+    <div id="qualitySummary" class="summary" aria-live="polite"></div>
     <div id="sourceList" class="empty">正在加载……</div>
   </section>
 <script>
@@ -406,15 +407,18 @@ https://another.example/api.php/provide/vod/"></textarea>
     try {
       const query = $("statusFilter").value;
       const rows = await api("/api/v1/sources" + (query ? "?status=" + encodeURIComponent(query) : ""));
+      const counts = {"优选":0,"观察":0,"待复检":0,"淘汰":0,"unrated":0};
+      rows.forEach(row => { counts[row.quality_tier || "unrated"] = (counts[row.quality_tier || "unrated"] || 0) + 1; });
+      $("qualitySummary").textContent = "当前列表质量分层：优选 " + counts["优选"] + " · 观察 " + counts["观察"] + " · 待复检 " + counts["待复检"] + " · 淘汰 " + counts["淘汰"] + " · 未评分 " + counts.unrated + "。需执行 L2 才能进入优选池。";
       if (!rows.length) { holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; return; }
       const table = document.createElement("table");
       const head = document.createElement("thead");
-      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>最近检测</th><th>操作</th></tr>";
+      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>质量分</th><th>质量层级</th><th>最近检测</th><th>操作</th></tr>";
       table.appendChild(head);
       const body = document.createElement("tbody");
       for (const row of rows) {
         const tr = document.createElement("tr");
-        for (const value of [row.name,row.source_type,row.url,row.status]) {
+        for (const value of [row.name,row.source_type,row.url,row.status, row.quality_score == null ? "—" : String(row.quality_score), row.quality_tier || "未评分"]) {
           const td = document.createElement("td"); td.textContent = value || "—";
           if (value === row.url) td.className = "hide-mobile";
           tr.appendChild(td);

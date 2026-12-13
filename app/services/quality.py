@@ -1,0 +1,54 @@
+"""Explainable source scoring; scores are based only on observed probe data."""
+from typing import Any
+
+def score_source(result: dict[str, Any]) -> tuple[int, str]:
+    """Score a source from measured availability, format, content, speed and L2 search.
+
+    Missing L2 data is deliberately not treated as a pass. A source must complete
+    an L2 probe to enter the preferred tier; promotion to active remains manual.
+    """
+    score = 0
+    if result.get("status") == "ok":
+        score += 25
+    elif result.get("status") == "warn":
+        score += 10
+
+    detected = result.get("detected_type")
+    if detected and detected != "unknown":
+        score += 15
+
+    count = max(0, int(result.get("site_count") or 0))
+    if count >= 50:
+        score += 25
+    elif count >= 20:
+        score += 20
+    elif count >= 5:
+        score += 15
+    elif count > 0:
+        score += 8
+
+    latency = result.get("response_ms")
+    if isinstance(latency, (int, float)):
+        if latency <= 800:
+            score += 15
+        elif latency <= 2000:
+            score += 12
+        elif latency <= 4000:
+            score += 8
+        elif latency <= 8000:
+            score += 4
+
+    if result.get("searchable") is True:
+        score += 20
+    elif result.get("searchable") is False:
+        score += 0
+
+    if score >= 80 and result.get("searchable") is True and count >= 5:
+        tier = "优选"
+    elif score >= 60:
+        tier = "观察"
+    elif result.get("status") == "fail" or score < 35:
+        tier = "淘汰"
+    else:
+        tier = "待复检"
+    return min(score, 100), tier
