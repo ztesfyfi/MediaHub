@@ -99,10 +99,10 @@ def test_bulk_import_text_creates_candidates_and_reports_duplicates(client):
         headers=H,
         json={
             "content": (
-                "# source list\\n"
-                "Existing,https://example.com/existing.json\\n"
-                "New source|https://example.com/new.json\\n"
-                "not-a-url\\n"
+                "# source list\n"
+                "Existing,https://example.com/existing.json\n"
+                "New source|https://example.com/new.json\n"
+                "not-a-url\n"
             ),
             "source_type": "tvbox_config",
             "source_group": "测试清单",
