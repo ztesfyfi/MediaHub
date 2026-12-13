@@ -63,4 +63,4 @@ def test_probe_deep_includes_searchable(monkeypatch):
     result = asyncio.run(probe_module.probe_source("https://example.com/api", "L2"))
 
     assert result["level"] == "L2"
-    assert result["searchable"] is True
+    assert result["searchable"] is None  # TVBox config does not prove provider search works
