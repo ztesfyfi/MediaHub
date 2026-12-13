@@ -2,12 +2,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from pydantic import ValidationError
 
 from app.api.dependencies import require_admin
-from app.api.schemas import ProbeResult, SourceCreate, SourceRead, SourceUpdate
+from app.api.schemas import ProbeResult, SourceBulkImportRequest, SourceCreate, SourceRead, SourceUpdate
 from app.db import get_db
 from app.models import Source, SourceCheck
 from app.services.probe import LEVEL_BASIC, probe_source
+from app.services.source_import import parse_source_lines
 
 router = APIRouter(
     prefix="/sources",
@@ -71,6 +73,74 @@ def create_source(payload: SourceCreate, db: Session = Depends(get_db)) -> Sourc
         raise HTTPException(status_code=409, detail="这个来源地址已存在") from exc
     db.refresh(source)
     return source
+
+
+@router.post("/import-text")
+def import_sources_from_text(
+    payload: SourceBulkImportRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Import a curated list of source URLs without fetching them."""
+    try:
+        parsed, line_errors = parse_source_lines(payload.content)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+
+    existing_urls = set(
+        db.scalars(select(Source.url).where(Source.url.in_([url for _, url in parsed]))).all()
+    ) if parsed else set()
+    created = []
+    duplicates = 0
+    invalid = list(line_errors)
+
+    for line_number, (name, url) in enumerate(parsed, start=1):
+        if url in existing_urls:
+            duplicates += 1
+            continue
+        try:
+            source_payload = SourceCreate(
+                name=name,
+                source_type=payload.source_type,
+                url=url,
+                source_group=payload.source_group,
+            )
+        except ValidationError as exc:
+            invalid.append({
+                "line": str(line_number),
+                "message": "; ".join(
+                    f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+                    for error in exc.errors()
+                )[:400],
+                "value": url[:200],
+            })
+            continue
+
+        source = Source(
+            name=source_payload.name,
+            source_type=source_payload.source_type,
+            url=source_payload.url,
+            source_group=source_payload.source_group,
+            status="candidate",
+            enabled=True,
+        )
+        db.add(source)
+        existing_urls.add(url)
+        created.append(source)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="导入期间来源地址发生冲突，请刷新后重试") from exc
+
+    return {
+        "created": len(created),
+        "duplicates": duplicates,
+        "invalid_count": len(invalid),
+        "items": [{"name": item.name, "url": item.url} for item in created],
+        "errors": invalid[:100],
+        "message": f"导入完成：新增 {len(created)} 条，重复 {duplicates} 条，异常 {len(invalid)} 条",
+    }
 
 
 @router.get("/{source_id}", response_model=SourceRead)
