@@ -170,6 +170,15 @@ def _record_check(db: Session, source: Source, result: dict) -> None:
     db.add(check)
     from app.services.quality import score_source
     source.quality_score, source.quality_tier = score_source(result)
+    source.content_fingerprint = result.get("content_fingerprint")
+    source.duplicate_of = None
+    if source.content_fingerprint:
+        duplicate = db.scalar(select(Source).where(Source.content_fingerprint == source.content_fingerprint, Source.id != source.id).order_by(Source.id.asc()).limit(1))
+        if duplicate is not None:
+            source.duplicate_of = duplicate.duplicate_of or duplicate.id
+            source.quality_tier = "重复"
+            source.status = "quarantined"
+            source.enabled = False
     if source.quality_tier == "淘汰":
         source.status = "quarantined"
         source.enabled = False

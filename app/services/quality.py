@@ -52,3 +52,32 @@ def score_source(result: dict[str, Any]) -> tuple[int, str]:
     else:
         tier = "待复检"
     return min(score, 100), tier
+
+
+def fingerprint_config_sites(sites: list[dict[str, Any]]) -> str | None:
+    """Fingerprint provider identity while ignoring display names and order."""
+    import hashlib
+    import json
+    from urllib.parse import urlsplit, urlunsplit
+
+    identities = set()
+    for site in sites:
+        api = site.get("api")
+        if not isinstance(api, str) or not api:
+            continue
+        api_kind = site.get("api_kind", "url")
+        if api_kind == "url":
+            parts = urlsplit(api)
+            host = (parts.hostname or "").lower()
+            if host.startswith("www."):
+                host = host[4:]
+            netloc = host
+            if parts.port and not ((parts.scheme == "http" and parts.port == 80) or (parts.scheme == "https" and parts.port == 443)):
+                netloc = host + ":" + str(parts.port)
+            api = urlunsplit((parts.scheme.lower(), netloc, parts.path.rstrip("/"), parts.query, ""))
+        ext = site.get("ext")
+        identities.add(json.dumps([api_kind, api, site.get("type"), ext], sort_keys=True, ensure_ascii=False, separators=(",", ":")))
+    if not identities:
+        return None
+    payload = "\n".join(sorted(identities)).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
