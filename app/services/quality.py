@@ -26,6 +26,8 @@ def score_source(result: dict[str, Any]) -> tuple[int, str]:
         score += 15
     elif count > 0:
         score += 8
+    elif result.get("searchable") is True:
+        score += 10
 
     latency = result.get("response_ms")
     if isinstance(latency, (int, float)):
@@ -43,7 +45,7 @@ def score_source(result: dict[str, Any]) -> tuple[int, str]:
     elif result.get("searchable") is False:
         score += 0
 
-    if score >= 80 and result.get("searchable") is True and count >= 5:
+    if score >= 80 and result.get("searchable") is True and (count >= 5 or count == 0):
         tier = "优选"
     elif score >= 60:
         tier = "观察"
