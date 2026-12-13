@@ -1,7 +1,7 @@
 from urllib.parse import urlsplit
 
 
-def parse_source_lines(content: str, max_items: int = 500) -> tuple[list[tuple[str, str]], list[dict[str, str]]]:
+def parse_source_lines(content: str, max_items: int = 500) -> tuple[list[tuple[int, str, str]], list[dict[str, str]]]:
     """Parse a human-maintained source list.
 
     Supported lines:
@@ -15,7 +15,7 @@ def parse_source_lines(content: str, max_items: int = 500) -> tuple[list[tuple[s
     if len(content.encode("utf-8")) > 512 * 1024:
         raise ValueError("导入文本不能超过 512 KB")
 
-    items: list[tuple[str, str]] = []
+    items: list[tuple[int, str, str]] = []
     errors: list[dict[str, str]] = []
     seen: set[str] = set()
 
@@ -45,7 +45,7 @@ def parse_source_lines(content: str, max_items: int = 500) -> tuple[list[tuple[s
         if not name:
             parts = urlsplit(url)
             name = parts.hostname or f"导入来源 {line_number}"
-        items.append((name[:120], url))
+        items.append((line_number, name[:120], url))
 
         if len(items) > max_items:
             raise ValueError(f"单次最多导入 {max_items} 条来源")
