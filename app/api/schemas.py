@@ -76,3 +76,9 @@ class ProbeResult(BaseModel):
     searchable: bool | None = None
     recorded: bool = True
 
+
+
+class SourceBulkImportRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=512 * 1024)
+    source_type: SourceType = "other"
+    source_group: str | None = Field(default="批量导入", max_length=120)
