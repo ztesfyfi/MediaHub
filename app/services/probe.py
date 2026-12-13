@@ -27,18 +27,39 @@ def _with_search_param(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
-async def _probe_search(final_url: str) -> bool:
+async def _probe_search(final_url: str) -> bool | None:
     """Return True when the endpoint returns a non-empty list for a search query."""
     try:
         fetched = await fetch_remote_config(_with_search_param(final_url))
     except (UnsafeSourceUrl, ValueError):
         return False
     preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
-    if preview.get("site_count", 0) > 0:
-        return True
-    if preview.get("detected_format") in {"json", "xml"}:
-        return not preview.get("parse_error")
-    return False
+    # A TVBox config's sites array lists providers; it does not prove that any
+    # provider can search. Keep it unverified until per-site sampling exists.
+    if preview.get("detected_type") == "tvbox_config":
+        return None
+    content = fetched.get("content", "")
+    try:
+        import json
+        document = json.loads(content.lstrip("\ufeff"))
+    except (ValueError, TypeError):
+        return False
+
+    def has_records(value: Any, depth: int = 0) -> bool:
+        if depth > 5:
+            return False
+        if isinstance(value, list):
+            return bool(value) and any(isinstance(item, dict) for item in value[:50])
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if str(key).lower() in {"list", "vod", "items", "records", "result"}:
+                    if isinstance(child, list) and child and any(isinstance(item, dict) for item in child[:50]):
+                        return True
+                if isinstance(child, (dict, list)) and has_records(child, depth + 1):
+                    return True
+        return False
+
+    return has_records(document)
 
 
 async def probe_source(url: str, level: str = LEVEL_BASIC) -> dict[str, Any]:
