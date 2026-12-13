@@ -24,7 +24,7 @@
 </head>
 <body>
   <header class="top">
-    <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · Phase 2 开发中</div></div>
+    <div><h1>MediaHub</h1><div class="muted">个人影视资源中心 · 资源聚合平台</div></div>
     <div class="toolbar"><input id="tokenInput" type="password" placeholder="管理员令牌" autocomplete="off" style="max-width:220px"><button id="tokenButton" class="secondary" type="button">保存令牌</button><button id="refreshButton" type="button">刷新</button></div>
   </header>
 
@@ -139,6 +139,41 @@
       })});
       $("sourceForm").reset(); setNotice("已加入候选池。"); loadSources();
     } catch (error) { setNotice(error.message); }
+  });
+  $("bulkSourceButton").addEventListener("click", async () => {
+    const button = $("bulkSourceButton");
+    const output = $("bulkSourceResult");
+    const content = $("bulkSourceText").value;
+    if (!content.trim()) { output.textContent = "请先粘贴来源清单。"; return; }
+    button.disabled = true; output.textContent = "正在校验并导入……";
+    try {
+      const result = await api("/api/v1/sources/import-text", {
+        method:"POST",
+        body:JSON.stringify({
+          content,
+          source_type:$("bulkSourceType").value,
+          source_group:$("bulkSourceGroup").value.trim() || null
+        })
+      });
+      output.replaceChildren();
+      const summary = document.createElement("p");
+      summary.textContent = result.message;
+      output.appendChild(summary);
+      if (result.errors && result.errors.length) {
+        const details = document.createElement("details");
+        const summaryLabel = document.createElement("summary");
+        summaryLabel.textContent = "查看异常明细（最多显示 100 条）";
+        const list = document.createElement("ul");
+        for (const item of result.errors) {
+          const li = document.createElement("li");
+          li.textContent = "第 " + item.line + " 行：" + item.message + " · " + item.value;
+          list.appendChild(li);
+        }
+        details.append(summaryLabel, list); output.appendChild(details);
+      }
+      loadSources();
+    } catch (error) { output.textContent = "导入失败：" + error.message; }
+    finally { button.disabled = false; }
   });
   $("remotePreviewButton").addEventListener("click", async () => {
     const output = $("remotePreviewResult");
