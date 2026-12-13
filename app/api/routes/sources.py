@@ -87,13 +87,13 @@ def import_sources_from_text(
         raise HTTPException(status_code=413, detail=str(exc)) from exc
 
     existing_urls = set(
-        db.scalars(select(Source.url).where(Source.url.in_([url for _, url in parsed]))).all()
+        db.scalars(select(Source.url).where(Source.url.in_([url for _, _, url in parsed]))).all()
     ) if parsed else set()
     created = []
     duplicates = 0
     invalid = list(line_errors)
 
-    for line_number, (name, url) in enumerate(parsed, start=1):
+    for line_number, name, url in parsed:
         if url in existing_urls:
             duplicates += 1
             continue
