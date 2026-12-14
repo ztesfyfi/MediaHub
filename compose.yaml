@@ -8,8 +8,6 @@ services:
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
       MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:-please-change-this-admin-token}
-      MEDIAHUB_PACKAGE_STORAGE_DIR: /data/packages
-      MEDIAHUB_PUBLIC_BASE_URL: ${MEDIAHUB_PUBLIC_BASE_URL:-}
       MEDIAHUB_LOG_LEVEL: INFO
     ports:
       - "9090:8000"

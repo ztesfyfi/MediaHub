@@ -12,13 +12,11 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MediaHub"
-    version: str = "0.7.0"
+    version: str = "0.8.0"
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
     log_level: str = "INFO"
-    package_storage_dir: str = "/data/packages"
-    public_base_url: str = ""
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None
 

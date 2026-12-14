@@ -7,18 +7,23 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api.routes.imports import router as imports_router
-from app.api.routes.packages import admin_router as packages_admin_router, public_router as packages_public_router
 from app.api.routes.sources import router as sources_router
+from app.api.routes.tasks import router as tasks_router
 from app.core.config import settings
 from app.db import SessionLocal, init_db
+from app.services.tasks import process_logs
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 # 集中日志配置：级别由 MEDIAHUB_LOG_LEVEL 控制，格式统一便于 NAS 日志排查。
+# 额外挂载环形缓冲 handler，让管理页能查询最近的处理日志。
+_LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
-    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    format=_LOG_FORMAT,
 )
+process_logs.setFormatter(logging.Formatter(_LOG_FORMAT))
+logging.getLogger().addHandler(process_logs)
 logger = logging.getLogger("mediahub")
 
 
@@ -42,8 +47,7 @@ app = FastAPI(
 
 app.include_router(sources_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
-app.include_router(packages_admin_router, prefix="/api/v1")
-app.include_router(packages_public_router)
+app.include_router(tasks_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["系统"])
@@ -53,7 +57,7 @@ def index() -> dict[str, str]:
         "version": settings.version,
         "status": settings.environment,
         "admin": "/admin",
-        "api_docs": "/docs",
+        "api_docs": "/docs" if settings.docs_enabled else "disabled",
         "health": "/health/ready",
     }
 

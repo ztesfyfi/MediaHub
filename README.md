@@ -2,12 +2,13 @@
 
 MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布中心。项目目标不是简单拼接 TVBox JSON，而是把公开影视接口、TVBox 配置和用户提供的网盘分享整理成可管理、可追踪、可分级的统一资源目录，再为兼容客户端生成稳定入口。
 
-> 当前版本：0.7.0 · 来源管理、可用性检测、远程配置预览、本地 ZIP 配置包托管已实现。网盘解析、作品匹配、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
+> 当前版本：0.8.0 · 来源管理、可用性检测、远程配置预览、批量处理进度与日志已实现。网盘解析、作品匹配、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
 
 ## 当前已实现
 
 - FastAPI、SQLite WAL、健康检查和管理员令牌保护（含认证失败限流）。
-- 接口来源新增、列表、详情、修改、软停用 API。\n- **批量来源清单导入**：支持纯 URL、`名称,URL`、`名称|URL`，自动识别重复行、保留原始行号并报告无效内容；导入只进入候选池，不会自动抓取或执行。
+- 接口来源新增、列表、详情、修改、软停用 API。
+- **批量来源清单导入**：支持纯 URL、`名称,URL`、`名称|URL`，自动识别重复行、保留原始行号并报告无效内容；导入只进入候选池，不会自动抓取或执行。
 - **来源可用性检测**：单源 / 批量检测，分级 L1（连通性+格式）/ L2（含搜索能力），结果写入 `source_checks`，列表返回最近检测状态。
 - 中文管理页面和 Docker Compose 部署。
 - 本地 JSON/YAML/XML 配置解析与预览（XML 有元素数量/嵌套深度防护）。
@@ -15,8 +16,7 @@ MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布
 - 支持识别 `csp_XXX` 自定义爬虫 API，不再误判为普通 URL。
 - 远程配置预览 API：模拟 okhttp User-Agent，限制重定向、端口、响应大小和超时；DNS 解析结果必须全部为公网地址。
 - Spider/JAR/JS/ext 不会在 NAS 服务端执行。
-- 本地 ZIP 配置包上传、目录结构保留、主配置识别、在线发布和版本回滚。
-- ZIP 内相对路径会在发布时转换为 MediaHub 在线资源地址；原始文件保留在 NAS 数据目录。
+- **处理过程展示**：批量检测转为后台任务，管理页实时展示进度条与逐条处理日志；同样日志会输出到容器日志，可用 `docker logs` 查看。
 - Alembic 数据库迁移基础设施；生产环境默认关闭 `/docs`。
 
 ## 来源可用性检测
@@ -77,26 +77,26 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 - 不使用环境代理，不携带用户 Cookie 或认证信息。
 - 远程预览只返回解析结果，不会自动创建来源或资源记录。
 
-## 本地 ZIP 配置包转在线（Full 模式）
+## 处理进度与日志
 
-管理页面「本地 ZIP 配置包转在线」默认按 Full 完整包方式处理 ZIP：保留原始目录结构和所有可读取文件，不只抽取某一个 `api.json`。压缩包最大 100 MB，解压后最大 250 MB、最多 2000 个文件、单文件最大 30 MB。
+来源以 URL 清单方式管理，不再提供本地上传 ZIP 托管。批量检测等耗时操作改为后台任务执行，管理页可实时观察处理过程。
 
-支持两类入口：
+- 提交批量检测：`POST /api/v1/sources/probe-all` 立即返回 `{"task_id": "...", "status": "pending"}`（HTTP 202），不再阻塞等待全部完成。
+- 查询进度：`GET /api/v1/tasks/{task_id}`，返回 `total / processed / success / failed / progress` 以及逐条处理日志 `logs`。
+- 任务列表：`GET /api/v1/tasks`。
+- 近期日志：`GET /api/v1/logs?limit=200`，返回服务端环形缓冲中的最近处理日志。
 
-- **TVBox 单仓配置**：包含 `sites` 数组的 JSON。
-- **多仓入口清单**：包含 `urls` 数组、并引用本地 `clan://localhost/...` 或 `file://localhost/...` 仓库的 JSON/TXT，例如 `xvsc.json`、`zcdvs.txt`。
+管理页「接口来源池」中的「检测全部来源」会显示进度条和逐条日志，「处理日志」面板可查看最近的完整处理日志。后端同时通过标准日志输出，同样的内容可在 `docker logs mediahub` 中查看，例如：
 
-Full 模式发布多仓清单时，会把包内的本地仓库地址转换为 MediaHub 的版本化 HTTPS 资源地址；清单中的外部 HTTP/HTTPS 仓库地址保持原样。每个仓库的 `api.json`、JAR、JS、ext、图片、直播列表等文件按原目录托管，仓库配置中的相对路径仍按原目录结构解析。
+```
+2026-12-14 10:30:01 INFO [mediahub.task] [probe-all 3f2a1b] 开始批量检测：等级 L1，待检 2 条（上限 50）
+2026-12-14 10:30:02 INFO [mediahub.task] [probe-all 3f2a1b] 1/2 示例源 → ok (312ms) 可访问且配置格式有效
+2026-12-14 10:30:03 INFO [mediahub.task] [probe-all 3f2a1b] 完成：成功 2 / 失败 0
+```
 
-1. 上传 ZIP，等待文件扫描。
-2. 优先选择标记为「完整多仓入口」的配置；如果只想发布单仓，再选择对应的 `api.json`。
-3. 点击「发布为在线配置」，把生成的 `/tvbox/{配置包ID}/config.json` 地址填入 TVBox。
-4. 更新时填写已有配置包 ID。每个版本独立保存，配套资源 URL 固定到对应版本，可回滚历史版本。
+> 说明：0.8.0 起移除了本地 ZIP 配置包上传与在线托管；来源统一通过 URL 或批量清单导入。任务状态保存在内存中，仅用于展示当前处理进度，进程重启后清空。
 
-如果 ZIP 内个别文件损坏，系统会跳过该文件并在管理页列出路径，不会因此丢弃其他可读取文件。引用缺失文件的仓库资源会返回 404，需要补齐文件或修复配置。Spider/JAR/JS/PHP 等文件只作为静态资源托管，MediaHub 不会执行它们。
-
-建议通过 Cloudflare Tunnel 使用 HTTPS 域名，并在 `.env` 设置 `MEDIAHUB_PUBLIC_BASE_URL=https://你的配置域名`，确保生成的配置和配套资源链接可以从 TVBox 客户端访问。
-## 飞牛 NAS Compose 直接部署（无需上传文件）
+## 飞牛 NAS Compose 直接部署
 
 MediaHub 已配置 GitHub Actions 自动构建并发布 Docker 镜像到 GHCR。飞牛 NAS 直接使用下面的 Compose 配置拉取镜像，不需要下载 ZIP、上传项目文件、解压或在 NAS 本地构建。
 
@@ -111,8 +111,6 @@ services:
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
       MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:-please-change-this-admin-token}
-      MEDIAHUB_PACKAGE_STORAGE_DIR: /data/packages
-      MEDIAHUB_PUBLIC_BASE_URL: ${MEDIAHUB_PUBLIC_BASE_URL:-}
       MEDIAHUB_LOG_LEVEL: INFO
     ports:
       - "9090:8000"
@@ -138,7 +136,7 @@ volumes:
 部署步骤：
 1. 飞牛「Docker」→「项目」→「新增项目」。
 2. 项目名称填写 `mediahub`，直接粘贴上面的 Compose 配置。
-3. 建议将 `MEDIAHUB_ADMIN_TOKEN` 改成至少 32 位随机密码；如已配置 HTTPS 访问域名，将 `MEDIAHUB_PUBLIC_BASE_URL` 设置为完整的 `https://域名`。
+3. 建议将 `MEDIAHUB_ADMIN_TOKEN` 改成至少 32 位随机密码。
 4. 创建并启动，等待镜像自动拉取完成。
 5. 管理页面：`http://飞牛NAS的IP:9090/admin`。
 
@@ -180,17 +178,15 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 所有管理接口需要请求头 `X-Admin-Token`。
 
 - `GET /api/v1/sources`：来源列表（含 `last_check_status` 最近检测状态）
-- `POST /api/v1/sources`：新增来源\n- `POST /api/v1/sources/import-text`：批量导入来源清单（最多 500 条，512 KB）
+- `POST /api/v1/sources`：新增来源
+- `POST /api/v1/sources/import-text`：批量导入来源清单（最多 500 条，512 KB）
 - `POST /api/v1/sources/{id}/probe?level=L1|L2`：检测单个来源的可用性并记录
-- `POST /api/v1/sources/probe-all?level=L1|L2`：批量检测已启用来源
+- `POST /api/v1/sources/probe-all?level=L1|L2`：提交批量检测后台任务（返回 `task_id`）
 - `POST /api/v1/imports/preview`：本地配置内容预览
 - `POST /api/v1/imports/remote-preview`：远程配置读取与预览
-- `POST /api/v1/packages/upload`：上传 ZIP 配置包（multipart/form-data）
-- `GET /api/v1/packages`：管理端配置包与版本列表
-- `POST /api/v1/packages/{id}/publish`：发布指定版本和主配置
-- `POST /api/v1/packages/{id}/rollback/{version}`：回滚历史版本
-- `GET /tvbox/{id}/config.json`：TVBox 在线配置（公开只读）
-- `GET /tvbox/{id}/v/{version}/files/{path}`：配置包配套文件（公开只读，按版本固定）
+- `GET /api/v1/tasks`：处理任务列表
+- `GET /api/v1/tasks/{task_id}`：任务进度与逐条处理日志
+- `GET /api/v1/logs?limit=200`：近期服务端处理日志
 - `GET /health/live`：进程存活检查
 - `GET /health/ready`：数据库就绪检查
 

@@ -19,6 +19,10 @@
     table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #2b3b51;overflow-wrap:anywhere}
     th{color:#9fb0c5;font-size:13px}.empty{padding:24px;text-align:center;color:#9aa8bb}.notice{margin-top:12px;min-height:22px;color:#fbbf24}
     .summary{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.chip{background:#26364b;border-radius:20px;padding:6px 10px;font-size:13px}
+    .progress{margin-top:14px}.progress .bar{height:10px;background:#26364b;border-radius:6px;overflow:hidden}
+    .progress .bar>i{display:block;height:100%;width:0;background:#2563eb;transition:width .35s ease}
+    .progress .meta{font-size:13px;color:#9aa8bb;margin-top:8px}
+    pre.tasklog{margin:10px 0 0;padding:12px;background:#0d1520;border:1px solid #2b3b51;border-radius:10px;max-height:260px;overflow:auto;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:12.5px;line-height:1.6;color:#cdd8e6}
     @media(max-width:640px){body{padding:14px}table{font-size:13px}.hide-mobile{display:none}}
   </style>
 </head>
@@ -73,18 +77,6 @@ https://another.example/api.php/provide/vod/"></textarea>
   </section>
 
   <section class="panel">
-    <h2>本地 ZIP 配置包转在线</h2>
-    <p class="muted">上传包含 TVBox JSON 和配套文件的 ZIP。系统会安全解压并识别主配置；选择配置后发布，生成电视端可直接填写的在线链接。上传新版本时填写已有配置包 ID。</p>
-    <div class="grid">
-      <div><label for="packageZip">ZIP 配置包</label><input id="packageZip" type="file" accept=".zip,application/zip"></div>
-      <div><label for="existingPackageId">已有配置包 ID（留空则新建）</label><input id="existingPackageId" placeholder="更新已有配置时填写 32 位 ID"></div>
-    </div>
-    <div class="toolbar" style="margin-top:10px"><button id="uploadPackageButton" type="button">上传并扫描 ZIP</button></div>
-    <div id="packageUploadResult" aria-live="polite"></div>
-    <div id="packageList" class="muted" style="margin-top:12px"></div>
-  </section>
-
-  <section class="panel">
     <h2>配置文件预览解析</h2>
     <p class="muted">粘贴 TVBox JSON、YAML、XML 或普通文本。此功能只在本机服务端解析你提交的内容，不会请求其中的远程地址，也不会执行 JAR、JS 或 ext 脚本。</p>
     <div class="grid">
@@ -102,8 +94,20 @@ https://another.example/api.php/provide/vod/"></textarea>
     </div>
     <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button></div>
     <div id="probeResult" class="muted" style="margin-top:8px"></div>
+    <div id="taskProgress" class="progress" style="display:none" aria-live="polite">
+      <div class="bar"><i id="taskProgressBar"></i></div>
+      <div class="meta" id="taskStatus"></div>
+      <pre id="taskLog" class="tasklog"></pre>
+    </div>
     <div id="qualitySummary" class="summary" aria-live="polite"></div>
     <div id="sourceList" class="empty">正在加载……</div>
+  </section>
+
+  <section class="panel">
+    <div class="top"><div><h2>处理日志</h2><div class="muted">最近的服务端处理日志（最多 200 条）。同样的内容也会输出到容器日志，可用 docker logs 查看。</div></div>
+      <div class="toolbar"><button id="logRefreshButton" class="secondary" type="button">刷新日志</button></div>
+    </div>
+    <pre id="processLog" class="tasklog" aria-live="polite">点击“刷新日志”查看最近处理过程。</pre>
   </section>
 <script>
 (() => {
@@ -131,23 +135,64 @@ https://another.example/api.php/provide/vod/"></textarea>
     sessionStorage.setItem(tokenKey, value);
     $("tokenInput").value = "";
     setNotice("管理员令牌已保存到当前会话。");
-    loadSources(); loadPackages();
+    loadSources();
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
   $("statusFilter").addEventListener("change", loadSources);
+  let pollTimer = null;
+  function renderTask(task) {
+    $("taskProgress").style.display = "block";
+    $("taskProgressBar").style.width = (task.progress || 0) + "%";
+    const state = {pending:"等待中", running:"处理中", done:"已完成", failed:"失败"}[task.status] || task.status;
+    $("taskStatus").textContent = state + " · " + task.processed + "/" + task.total +
+      "（" + (task.progress || 0) + "%）· " + (task.message || "");
+    const log = $("taskLog");
+    log.textContent = (task.logs || []).join("\n");
+    log.scrollTop = log.scrollHeight;
+  }
+  function pollTask(taskId) {
+    if (pollTimer) clearInterval(pollTimer);
+    const tick = async () => {
+      try {
+        const task = await api("/api/v1/tasks/" + taskId);
+        renderTask(task);
+        if (task.status === "done" || task.status === "failed") {
+          clearInterval(pollTimer); pollTimer = null;
+          $("probeAllButton").disabled = false;
+          $("probeResult").textContent = task.message || "处理完成";
+          loadSources();
+        }
+      } catch (error) {
+        clearInterval(pollTimer); pollTimer = null;
+        $("probeAllButton").disabled = false;
+        $("probeResult").textContent = "进度查询失败：" + error.message;
+      }
+    };
+    tick();
+    pollTimer = setInterval(tick, 900);
+  }
   $("probeAllButton").addEventListener("click", async () => {
-    const event = $("probeAllButton");
+    const button = $("probeAllButton");
     const output = $("probeResult");
-    event.disabled = true; output.textContent = "正在批量检测，请稍候……";
+    button.disabled = true; output.textContent = "正在提交批量检测任务……";
     try {
-      const results = await api("/api/v1/sources/probe-all?level=L1", {method:"POST"});
-      const ok = results.filter(r => r.status === "ok").length;
-      output.textContent = "批量检测完成：" + ok + "/" + results.length +
-        " 个可用。平均延迟 " + (results.length ? Math.round(results.reduce((s,r) => s + r.response_ms, 0) / results.length) : 0) + "ms。";
-      loadSources();
-    } catch (error) { output.textContent = "批量检测失败：" + error.message; }
-    finally { event.disabled = false; }
+      const started = await api("/api/v1/sources/probe-all?level=L1", {method:"POST"});
+      output.textContent = "任务已提交，正在处理……";
+      pollTask(started.task_id);
+    } catch (error) {
+      button.disabled = false;
+      output.textContent = "批量检测失败：" + error.message;
+    }
+  });
+  $("logRefreshButton").addEventListener("click", async () => {
+    const holder = $("processLog");
+    holder.textContent = "正在读取日志……";
+    try {
+      const result = await api("/api/v1/logs?limit=200");
+      holder.textContent = result.items.length ? result.items.join("\n") : "暂无处理日志。";
+      holder.scrollTop = holder.scrollHeight;
+    } catch (error) { holder.textContent = "日志读取失败：" + error.message; }
   });
   $("sourceForm").addEventListener("submit", async (event) => {
     event.preventDefault(); setNotice("");
@@ -245,109 +290,6 @@ https://another.example/api.php/provide/vod/"></textarea>
     }
   });
 
-  let uploadedPackage = null;
-  $("uploadPackageButton").addEventListener("click", async () => {
-    const file = $("packageZip").files[0];
-    const output = $("packageUploadResult");
-    if (!file) { output.textContent = "请先选择 ZIP 文件。"; return; }
-    output.textContent = "正在上传、检查并解压……";
-    try {
-      const form = new FormData(); form.append("file", file);
-      const existingId = $("existingPackageId").value.trim();
-      if (existingId) form.append("package_id", existingId);
-      const response = await fetch("/api/v1/packages/upload", {
-        method:"POST", headers:{"X-Admin-Token":getToken()}, body:form
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || "ZIP 上传失败");
-      uploadedPackage = result;
-      output.replaceChildren();
-      const summary = document.createElement("p");
-      summary.textContent = "完整包上传成功 · 配置包 ID：" + result.package_id +
-        " · 文件：" + result.file_count + " · 解压：" + result.expanded_bytes + " 字节";
-      if (result.unreadable_files && result.unreadable_files.length) {
-        const warning = document.createElement("p");
-        warning.textContent = "注意：有 " + result.unreadable_files.length +
-          " 个损坏文件已跳过：" + result.unreadable_files.map(item => item.path).join("、");
-        warning.setAttribute("role", "status");
-        output.appendChild(warning);
-      }
-      output.appendChild(summary);
-      const label = document.createElement("label"); label.textContent = "选择主配置文件";
-      const select = document.createElement("select"); select.id = "packageConfigSelect";
-      for (const item of result.configs) {
-        const option = document.createElement("option"); option.value = item.path;
-        option.textContent = item.path + (item.kind === "multi_repository_manifest"
-          ? "（完整多仓入口 · 本地 " + item.local_repository_count + " 仓 / 在线 " + item.remote_repository_count + " 仓）"
-          : "（" + item.site_count + " 个站点）");
-        select.appendChild(option);
-      }
-      output.append(label, select);
-      const publish = document.createElement("button"); publish.type = "button";
-      publish.style.marginTop = "10px"; publish.textContent = "发布为在线配置";
-      publish.addEventListener("click", async () => {
-        publish.disabled = true; publish.textContent = "正在发布……";
-        try {
-          const published = await api("/api/v1/packages/" + result.package_id + "/publish", {
-            method:"POST", body:JSON.stringify({
-              version_id:result.version_id, config_path:select.value
-            })
-          });
-          const url = published.public_url || (window.location.origin + published.config_url);
-          const link = document.createElement("p");
-          const anchor = document.createElement("a"); anchor.href = url;
-          anchor.target = "_blank"; anchor.rel = "noopener"; anchor.textContent = url;
-          link.append("发布成功，TVBox 配置链接：", anchor);
-          output.appendChild(link);
-          const copy = document.createElement("button"); copy.type = "button";
-          copy.className = "secondary"; copy.textContent = "复制配置链接";
-          copy.addEventListener("click", () => navigator.clipboard.writeText(url));
-          output.appendChild(copy);
-          loadPackages();
-        } catch (error) { output.append("发布失败：" + error.message); }
-        finally { publish.disabled = false; publish.textContent = "发布为在线配置"; }
-      });
-      output.appendChild(publish);
-      loadPackages();
-    } catch (error) { output.textContent = "上传失败：" + error.message; }
-  });
-  async function loadPackages() {
-    const holder = $("packageList");
-    try {
-      const rows = await api("/api/v1/packages");
-      holder.replaceChildren();
-      if (!rows.length) { holder.textContent = "尚无已上传配置包。"; return; }
-      const table = document.createElement("table");
-      const head = document.createElement("thead");
-      head.innerHTML = "<tr><th>配置包</th><th>版本</th><th>发布状态</th><th>操作</th></tr>";
-      table.appendChild(head);
-      const body = document.createElement("tbody");
-      for (const row of rows) {
-        for (const version of row.versions) {
-          const tr = document.createElement("tr");
-          for (const value of [row.display_name || row.package_id, version.version_id,
-            version.version_id === row.current_version ? "当前发布" : (version.published ? "历史版本" : "未发布")]) {
-            const td = document.createElement("td"); td.textContent = value; tr.appendChild(td);
-          }
-          const action = document.createElement("td");
-          if (version.published && version.config_path && version.version_id !== row.current_version) {
-            const button = document.createElement("button"); button.className = "secondary";
-            button.textContent = "回滚到此版本";
-            button.addEventListener("click", async () => {
-              if (!window.confirm("确定回滚到版本 " + version.version_id + "？")) return;
-              try {
-                await api("/api/v1/packages/" + row.package_id + "/rollback/" + version.version_id, {method:"POST"});
-                loadPackages();
-              } catch (error) { window.alert(error.message); }
-            });
-            action.appendChild(button);
-          } else action.textContent = "—";
-          tr.appendChild(action); body.appendChild(tr);
-        }
-      }
-      table.appendChild(body); holder.appendChild(table);
-    } catch (error) { holder.textContent = "配置包列表读取失败：" + error.message; }
-  }
   $("previewButton").addEventListener("click", async () => {
     const output = $("previewResult");
     output.textContent = "正在解析……";
@@ -466,7 +408,7 @@ https://another.example/api.php/provide/vod/"></textarea>
       holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
     }
   }
-  if (getToken()) { loadSources(); loadPackages(); }
+  if (getToken()) { loadSources(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>

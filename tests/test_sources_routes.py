@@ -4,6 +4,7 @@
 通过替换 app.db 的 engine/sessionmaker 实现隔离，避免模块级单例污染。
 """
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -74,13 +75,36 @@ def test_probe_then_list_reports_last_status(client):
     assert listed.json()[0]["last_check_status"] == "ok"
 
 
-def test_probe_all_records_checks(client):
+def _wait_task(client, task_id, timeout=5.0):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        response = client.get(f"/api/v1/tasks/{task_id}", headers=H)
+        assert response.status_code == 200
+        last = response.json()
+        if last["status"] in {"done", "failed"}:
+            return last
+        time.sleep(0.05)
+    return last
+
+
+def test_probe_all_runs_as_background_task(client):
     _add_source(client, "源1", "https://example.com/a.json")
     _add_source(client, "源2", "https://example.com/b.json")
-    result = client.post("/api/v1/sources/probe-all", headers=H)
-    assert result.status_code == 200
-    assert len(result.json()) == 2
-    assert all(item["status"] == "ok" for item in result.json())
+    started = client.post("/api/v1/sources/probe-all", headers=H)
+    assert started.status_code == 202
+    task_id = started.json()["task_id"]
+
+    task = _wait_task(client, task_id)
+    assert task["status"] == "done"
+    assert task["total"] == 2
+    assert task["processed"] == 2
+    assert task["success"] == 2
+    assert len(task["logs"]) >= 3
+
+    listed = client.get("/api/v1/sources", headers=H)
+    assert listed.status_code == 200
+    assert all(row["last_check_status"] == "ok" for row in listed.json())
 
 
 def test_auth_failure_is_rate_limited(client):

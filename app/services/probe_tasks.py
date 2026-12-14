@@ -1,0 +1,60 @@
+"""批量检测的后台任务实现。
+
+每个来源的处理进度会写入任务时间线与全局日志，管理页轮询任务接口即可看到
+逐条处理过程；运维也可直接用 `docker logs` 查看同样的进度输出。
+"""
+from __future__ import annotations
+
+import logging
+
+from sqlalchemy import select
+
+from app import db as db_module
+from app.models import Source
+from app.services.probe import probe_source
+from app.services.source_check import record_check
+from app.services.tasks import TaskRecord, tasks
+
+logger = logging.getLogger("mediahub.task")
+
+
+async def run_probe_all(task: TaskRecord, level: str, limit: int) -> None:
+    tasks.start(task)
+    try:
+        with db_module.SessionLocal() as db:
+            sources = list(
+                db.scalars(
+                    select(Source)
+                    .where(Source.enabled.is_(True))
+                    .order_by(Source.updated_at.desc())
+                    .limit(limit)
+                ).all()
+            )
+        task.total = len(sources)
+        tasks.log(task, f"开始批量检测：等级 {level}，待检 {len(sources)} 条（上限 {limit}）")
+        if not sources:
+            tasks.finish(task, message="没有可检测的已启用来源")
+            return
+
+        for index, source in enumerate(sources, 1):
+            result = await probe_source(source.url, level=level)
+            with db_module.SessionLocal() as db:
+                fresh = db.get(Source, source.id)
+                if fresh is not None:
+                    record_check(db, fresh, result)
+            task.processed = index
+            if result.get("status") == "ok":
+                task.success += 1
+            else:
+                task.failed += 1
+            detail = result.get("message", "")
+            tasks.log(
+                task,
+                f"{index}/{task.total} {source.name} → {result.get('status')} "
+                f"({result.get('response_ms')}ms) {detail}",
+            )
+
+        tasks.finish(task, message=f"完成：成功 {task.success} / 失败 {task.failed}")
+    except Exception as exc:  # noqa: BLE001 - 后台任务需兜底避免静默失败
+        logger.exception("批量检测任务异常")
+        tasks.finish(task, status="failed", message=f"任务异常：{type(exc).__name__}")
