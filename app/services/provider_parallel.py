@@ -123,8 +123,14 @@ async def search_providers_parallel(
                 return ProviderOutcome(target.site_id, target.manifest.runtime, "success",
                                        int((time.monotonic() - started) * 1000), tuple(items))
             except Exception as exc:  # isolate individual providers, including malformed payloads
-                return ProviderOutcome(target.site_id, target.manifest.runtime, "failed",
-                                       int((time.monotonic() - started) * 1000), (), str(exc)[:500])
+                message = str(exc)[:500]
+                state = (
+                    "runtime_unavailable"
+                    if target.manifest.runtime == "jar" and message.startswith("无法启动 Provider:")
+                    else "failed"
+                )
+                return ProviderOutcome(target.site_id, target.manifest.runtime, state,
+                                       int((time.monotonic() - started) * 1000), (), message)
 
     outcomes = await asyncio.gather(*(invoke(target) for target in selected))
     merged: dict[str, dict[str, Any]] = {}
@@ -169,5 +175,5 @@ async def search_providers_parallel(
         } for outcome in outcomes],
         "provider_count": len(outcomes),
         "success_count": sum(outcome.status == "success" for outcome in outcomes),
-        "failed_count": sum(outcome.status == "failed" for outcome in outcomes),
+        "failed_count": sum(outcome.status != "success" for outcome in outcomes),
     }
