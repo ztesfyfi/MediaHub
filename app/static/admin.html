@@ -97,6 +97,19 @@ https://another.example/api.php/provide/vod/"></textarea>
   </section>
 
   <section class="panel">
+  <section class="panel">
+    <h2>UC 网盘分享资源库</h2>
+    <p class="muted">导入你自己整理的 UC 分享链接，每行一个；支持“名称|链接”或“名称,链接”。只登记分享信息，不登录 UC、不解析私有接口，也不代表链接已验证可播放。链接中的查询参数会被移除，避免保存分享口令或令牌。</p>
+    <label for="ucShareText">UC 分享清单（最多 500 行）</label>
+    <textarea id="ucShareText" placeholder="# UC 分享清单
+4K 电影|https://drive.uc.cn/s/Abcd1234
+https://pan.uc.cn/s/EFGH5678"></textarea>
+    <div class="toolbar" style="margin-top:10px"><button id="ucImportButton" type="button">导入 UC 分享</button><button id="ucRefreshButton" class="secondary" type="button">刷新资源库</button></div>
+    <div id="ucSummary" class="summary" aria-live="polite"></div>
+    <div id="ucResult" class="muted" aria-live="polite"></div>
+    <div id="ucShareList" class="empty">输入管理员令牌后加载 UC 资源。</div>
+  </section>
+
     <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
       <select id="statusFilter" style="max-width:180px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select>
     </div>
@@ -466,7 +479,63 @@ https://another.example/api.php/provide/vod/"></textarea>
       holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
     }
   }
-  if (getToken()) { loadSources(); loadPackages(); }
+  async function loadUCShareLibrary() {
+    const holder = $("ucShareList");
+    try {
+      const [rows, summary] = await Promise.all([
+        api("/api/v1/uc/shares?limit=200"),
+        api("/api/v1/uc/shares/summary")
+      ]);
+      $("ucSummary").textContent = "总计 " + summary.total + " · 候选 " + summary.by_status.candidate +
+        " · 可用 " + summary.by_status.available + " · 4K 标记 " + summary.by_quality["4K"] +
+        " · 已验证 4K " + summary.verified_4k;
+      holder.replaceChildren();
+      if (!rows.length) { holder.className = "empty"; holder.textContent = "资源库为空，请先导入 UC 分享链接。"; return; }
+      const table = document.createElement("table");
+      const head = document.createElement("thead");
+      head.innerHTML = "<tr><th>名称 / 文件</th><th>分享 ID</th><th>清晰度</th><th>大小</th><th>状态</th><th>操作</th></tr>";
+      table.appendChild(head);
+      const body = document.createElement("tbody");
+      for (const row of rows) {
+        const tr = document.createElement("tr");
+        for (const value of [row.title || row.file_name || "未命名", row.share_id,
+          row.quality_label + (row.quality_evidence === "filename_hint" ? "（文件名标注）" :
+            row.quality_evidence === "metadata_verified" ? "（元数据确认）" :
+            row.quality_evidence === "playback_verified" ? "（播放验证）" : ""),
+          row.file_size_bytes == null ? "未记录" : (row.file_size_bytes / 1024 ** 3).toFixed(2) + " GB",
+          row.status]) {
+          const td = document.createElement("td"); td.textContent = value; tr.appendChild(td);
+        }
+        const action = document.createElement("td");
+        const open = document.createElement("a"); open.href = row.share_url; open.target = "_blank";
+        open.rel = "noopener noreferrer"; open.textContent = "打开分享"; action.appendChild(open);
+        const remove = document.createElement("button"); remove.className = "secondary";
+        remove.style.marginLeft = "6px"; remove.style.width = "auto"; remove.textContent = "删除";
+        remove.addEventListener("click", async () => {
+          if (!window.confirm("从资源库删除这条分享记录？不会删除网盘文件。")) return;
+          try { await api("/api/v1/uc/shares/" + row.id, {method:"DELETE"}); loadUCShareLibrary(); }
+          catch (error) { $("ucResult").textContent = "删除失败：" + error.message; }
+        });
+        action.appendChild(remove); tr.appendChild(action); body.appendChild(tr);
+      }
+      table.appendChild(body); holder.className = ""; holder.replaceChildren(table);
+    } catch (error) { holder.className = "empty"; holder.textContent = "UC 资源库加载失败：" + error.message; }
+  }
+  $("ucImportButton").addEventListener("click", async () => {
+    const output = $("ucResult"); const button = $("ucImportButton");
+    if (!$("ucShareText").value.trim()) { output.textContent = "请先粘贴 UC 分享链接。"; return; }
+    button.disabled = true; button.textContent = "导入中…";
+    try {
+      const result = await api("/api/v1/uc/shares/import-text", {
+        method:"POST", body:JSON.stringify({content:$("ucShareText").value})
+      });
+      output.textContent = result.message + (result.errors.length ? "；首条异常：" + result.errors[0].message : "");
+      loadUCShareLibrary();
+    } catch (error) { output.textContent = "导入失败：" + error.message; }
+    finally { button.disabled = false; button.textContent = "导入 UC 分享"; }
+  });
+  $("ucRefreshButton").addEventListener("click", loadUCShareLibrary);
+\n  if (getToken()) { loadSources(); loadPackages(); loadUCShareLibrary(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
