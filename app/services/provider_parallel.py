@@ -50,7 +50,6 @@ def _fingerprint(item: dict[str, Any]) -> str:
         "title": _clean_title(item.get("title")).casefold(),
         "year": item.get("year") if isinstance(item.get("year"), int) else None,
         "media_type": item.get("media_type") if isinstance(item.get("media_type"), str) else None,
-        "detail_id": item.get("detail_id") if isinstance(item.get("detail_id"), str) else None,
     }
     raw = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
@@ -136,9 +135,11 @@ async def search_providers_parallel(
             if existing is None:
                 merged[key] = {**item, "sources": [{
                     "site_id": outcome.site_id, "runtime": outcome.runtime,
+                    "detail_id": item["detail_id"],
                 }]}
             else:
-                source = {"site_id": outcome.site_id, "runtime": outcome.runtime}
+                source = {"site_id": outcome.site_id, "runtime": outcome.runtime,
+                          "detail_id": item["detail_id"]}
                 if source not in existing["sources"]:
                     existing["sources"].append(source)
                 # Prefer a richer result without discarding multi-site provenance.
