@@ -47,14 +47,17 @@ def build_tvbox_profile(
     if runtime not in ("jar", "python"):
         raise ProfileBuildError("runtime 只能是 jar 或 python")
 
+    source_list = list(sources)
     entries: list[dict[str, Any]] = []
+    priorities: dict[str, int] = {}
     seen_ids: set[str] = set()
-    for source in sources:
+    for source in source_list:
         if not source.enabled:
             continue
         if not source.source_id or source.source_id in seen_ids:
             raise ProfileBuildError("logical source ID 为空或重复")
         seen_ids.add(source.source_id)
+        priorities[source.source_id] = source.priority
 
         compatible = [
             artifact for artifact in source.artifacts
@@ -75,9 +78,7 @@ def build_tvbox_profile(
             "capabilities": sorted(set(artifact.capabilities)),
         })
 
-    entries.sort(key=lambda item: (-next(
-        source.priority for source in sources if source.source_id == item["key"]
-    ), item["key"]))
+    entries.sort(key=lambda item: (-priorities[item["key"]], item["key"]))
     payload = {
         "profile": "java" if runtime == "jar" else "python",
         "runtime": runtime,
