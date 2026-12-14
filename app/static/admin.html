@@ -97,7 +97,6 @@ https://another.example/api.php/provide/vod/"></textarea>
   </section>
 
   <section class="panel">
-  <section class="panel">
     <h2>UC 网盘分享资源库</h2>
     <p class="muted">导入你自己整理的 UC 分享链接，每行一个；支持“名称|链接”或“名称,链接”。只登记分享信息，不登录 UC、不解析私有接口，也不代表链接已验证可播放。链接中的查询参数会被移除，避免保存分享口令或令牌。</p>
     <label for="ucShareText">UC 分享清单（最多 500 行）</label>
@@ -110,6 +109,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     <div id="ucShareList" class="empty">输入管理员令牌后加载 UC 资源。</div>
   </section>
 
+  <section class="panel">
     <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
       <select id="statusFilter" style="max-width:180px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select>
     </div>
