@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MediaHub"
-    version: str = "0.8.0"
+    version: str = "0.8.1"
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
