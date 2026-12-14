@@ -2,7 +2,7 @@
 
 MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布中心。项目目标不是简单拼接 TVBox JSON，而是把公开影视接口、TVBox 配置和用户提供的网盘分享整理成可管理、可追踪、可分级的统一资源目录，再为兼容客户端生成稳定入口。
 
-> 当前版本：0.8.0 · 来源管理、可用性检测、远程配置预览、批量处理进度与日志已实现。网盘解析、作品匹配、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
+> 当前版本：0.8.1 · 在 0.8.0 的来源管理、可用性检测、远程配置预览、后台任务进度与日志基础上，新增 UC 网盘分享资源目录（导入、去重、筛选、元数据维护）。UC 账号接入和真实播放尚未实现。
 
 ## 当前已实现
 
@@ -96,7 +96,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 
 > 说明：0.8.0 起移除了本地 ZIP 配置包上传与在线托管；来源统一通过 URL 或批量清单导入。任务状态保存在内存中，仅用于展示当前处理进度，进程重启后清空。
 
-## 飞牛 NAS Compose 直接部署
+## UC 网盘分享资源库（0.8.1）\n\n管理后台“UC 网盘分享资源库”支持批量登记分享链接，支持每行一个 URL、名称,URL 或 名称|URL。系统会规范化分享链接、去除 query/fragment（避免把分享口令和跟踪参数存入数据库），并识别重复记录。\n\n- 支持按名称、文件名、分享 ID 搜索；按清晰度、证据等级筛选。\n- 可人工维护文件名、文件大小、清晰度、证据等级、资源状态和备注。\n- 4K 证据分为未验证、文件名线索、元数据确认、播放验证。导入时即使标题包含“4K”，仍保持未验证。\n- 删除操作只删除 MediaHub 中的分享记录，不会删除 UC 网盘文件。\n- 当前只管理分享目录，不会自动登录 UC 账号、读取个人网盘目录或解析私有播放接口。分享链接本身不等于 TVBox 可播放地址；真实播放需官方或明确授权的 API 能力。\n\n核心 API（均需 X-Admin-Token）：\n- POST /api/v1/uc/shares/import-text：批量导入，最多 500 行。\n- GET /api/v1/uc/shares：列表、搜索和筛选（q、quality、evidence、status）。\n- GET /api/v1/uc/shares/summary：资源数量与已验证 4K 统计。\n- PATCH /api/v1/uc/shares/{id}：更新元数据。\n- DELETE /api/v1/uc/shares/{id}：删除资源库记录。\n\n## 飞牛 NAS Compose 直接部署
 
 MediaHub 已配置 GitHub Actions 自动构建并发布 Docker 镜像到 GHCR。飞牛 NAS 直接使用下面的 Compose 配置拉取镜像，不需要下载 ZIP、上传项目文件、解压或在 NAS 本地构建。
 
@@ -184,7 +184,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - `POST /api/v1/sources/probe-all?level=L1|L2`：提交批量检测后台任务（返回 `task_id`）
 - `POST /api/v1/imports/preview`：本地配置内容预览
 - `POST /api/v1/imports/remote-preview`：远程配置读取与预览
-- `GET /api/v1/tasks`：处理任务列表
+- `POST /api/v1/uc/shares/import-text`：批量导入 UC 分享（最多 500 行）\n- `GET /api/v1/uc/shares`：UC 分享列表/搜索/筛选\n- `GET /api/v1/uc/shares/summary`：UC 分享资源统计\n- `PATCH /api/v1/uc/shares/{id}`：更新 UC 分享元数据\n- `DELETE /api/v1/uc/shares/{id}`：删除 UC 分享目录记录\n- `GET /api/v1/tasks`：处理任务列表
 - `GET /api/v1/tasks/{task_id}`：任务进度与逐条处理日志
 - `GET /api/v1/logs?limit=200`：近期服务端处理日志
 - `GET /health/live`：进程存活检查
