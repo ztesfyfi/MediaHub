@@ -29,7 +29,11 @@ def normalize_uc_share_url(value: str) -> tuple[str, str]:
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in {"http", "https"} or host not in _ALLOWED_HOSTS:
         raise ValueError("不是受支持的 UC 网盘分享链接")
-    if parsed.username or parsed.password or parsed.port:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("分享链接端口格式不正确") from exc
+    if parsed.username or parsed.password or port:
         raise ValueError("分享链接不允许包含账号信息或自定义端口")
     match = _SHARE_PATH.fullmatch(parsed.path)
     if not match:
