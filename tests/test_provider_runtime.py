@@ -69,3 +69,54 @@ def test_manifest_requires_known_runtime(tmp_path: Path):
     }))
     with pytest.raises(ProviderRuntimeError, match="jar 或 python"):
         load_manifest(path)
+
+
+@pytest.mark.asyncio
+async def test_jar_provider_uses_shared_jsonl_protocol(tmp_path: Path):
+    import shutil
+    import subprocess
+
+    if not all(shutil.which(command) for command in ("java", "javac", "jar")):
+        pytest.skip("JDK is not installed")
+
+    source = tmp_path / "Provider.java"
+    source.write_text(
+        """
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class Provider {
+    public static void main(String[] args) throws Exception {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
+        String request = reader.readLine();
+        Matcher matcher = Pattern.compile("\\\"request_id\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").matcher(request);
+        if (!matcher.find()) throw new IllegalArgumentException("missing request_id");
+        String id = matcher.group(1);
+        System.out.println("{\\\"protocol\\\":\\\"mediahub-provider-v1\\\","
+            + "\\\"request_id\\\":\\\"" + id + "\\\","
+            + "\\\"ok\\\":true,\\\"data\\\":{\\\"items\\\":[{\\\"title\\\":\\\"jar-provider\\\"}]}}");
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    classes = tmp_path / "classes"
+    classes.mkdir()
+    subprocess.run(["javac", "-d", str(classes), str(source)], check=True)
+    jar_path = tmp_path / "provider.jar"
+    subprocess.run([
+        "jar", "--create", "--file", str(jar_path),
+        "--main-class", "Provider", "-C", str(classes), ".",
+    ], check=True)
+
+    manifest = ProviderManifest(
+        plugin_id="test.jar",
+        runtime="jar",
+        entry="provider.jar",
+        capabilities=("search",),
+        timeout_seconds=10,
+    )
+    result = await run_provider(manifest, tmp_path, "search", {"keyword": "测试影片"})
+    assert result["items"][0]["title"] == "jar-provider"
