@@ -1,10 +1,11 @@
 # JAR / Python 双栈并行开发与运行规则
 
-## 核心约束
-- 一个站点插件只声明一种 runtime：jar 或 python；由 manifest 决定，不根据文件扩展名猜测。
-- JAR 与 Python 共用 `mediahub-provider-v1` JSONL 协议、动作名称和结果字段。
-- 双栈并行是指一次搜索可同时调度多种运行时的多个站点，不是同一站点失败后自动换语言重跑。
-- 不允许隐式 fallback。插件缺少对应运行时、能力或入口时标记该站点失败/不可用，其他站点继续。
+## 核心约束（已更正）
+- 双栈并行只发生在 MediaHub 后台的导入、解析、标准化、校验和 Java/Python 两份发布快照构建阶段。
+- TVBox 请求时只选择一个客户端 profile：Java 客户端只返回 JAR，Python 客户端只返回 Python；请求过程中不并行执行两栈。
+- 同一逻辑资源站只维护一份配置与元数据，运行时产物按 jar/python 分开登记。
+- 某站点缺少目标运行时的已验证产物时，从该 profile 排除，不允许拿另一栈冒充或隐式 fallback。
+- 正确规则详见 `docs/TVBOX_RUNTIME_PROFILES.md`。
 
 ## 搜索调度
 - 默认并发 5，硬上限 10；单次最多调度 32 个已启用且声明 search 的站点。
