@@ -109,3 +109,22 @@ class MediaResource(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+class CloudDriveShare(Base):
+    """User-curated UC share inventory; account credentials are never stored."""
+    __tablename__ = "cloud_drive_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider_code: Mapped[str] = mapped_column(String(16), nullable=False, default="uc", index=True)
+    share_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    share_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
+    file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quality_label: Mapped[str] = mapped_column(String(24), nullable=False, default="未知", index=True)
+    quality_evidence: Mapped[str] = mapped_column(String(32), nullable=False, default="unverified", index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="candidate", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
