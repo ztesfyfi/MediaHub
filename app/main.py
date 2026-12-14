@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api.routes.imports import router as imports_router
+from app.api.routes.uc_shares import router as uc_shares_router
 from app.api.routes.packages import admin_router as packages_admin_router, public_router as packages_public_router
 from app.api.routes.sources import router as sources_router
 from app.core.config import settings
@@ -42,6 +43,7 @@ app = FastAPI(
 
 app.include_router(sources_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
+app.include_router(uc_shares_router, prefix="/api/v1")
 app.include_router(packages_admin_router, prefix="/api/v1")
 app.include_router(packages_public_router)
 
