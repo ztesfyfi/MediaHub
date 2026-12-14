@@ -156,6 +156,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     $("tokenInput").value = "";
     setNotice("管理员令牌已保存到当前会话。");
     loadSources();
+    loadUCShareLibrary();
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
