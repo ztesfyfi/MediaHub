@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
     publish_token: str = ""
+    auto_probe_enabled: bool = True
+    auto_probe_interval_hours: int = 12
+    auto_probe_limit: int = 200
     log_level: str = "INFO"
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None
