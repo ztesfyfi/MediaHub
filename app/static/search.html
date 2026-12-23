@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light"><title>MediaHub 影视搜索</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf5;background:#101722}
+*{box-sizing:border-box}body{margin:0;padding:24px;max-width:1050px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:27px}a{color:#93c5fd}button,input,select{font:inherit;border-radius:9px;border:1px solid #3a4d66;padding:12px;background:#111c2b;color:#edf3fb}
+button{cursor:pointer;background:#2563eb;border:0;font-weight:650}.search{display:grid;grid-template-columns:1fr 150px 130px auto;gap:10px;margin:24px 0}
+.panel,.result{background:#192435;border:1px solid #2b3b51;border-radius:14px;padding:16px;margin:12px 0}
+.muted{color:#9aa8bb}.stats{display:flex;gap:8px;flex-wrap:wrap}.chip{background:#26364b;border-radius:20px;padding:5px 10px;font-size:13px}
+.result h3{margin:0 0 8px}.sources{display:grid;gap:8px;margin-top:12px}.source{background:#111c2b;border-radius:10px;padding:12px}
+.source a{overflow-wrap:anywhere}.poster{width:70px;height:100px;object-fit:cover;border-radius:8px;background:#26364b}
+.item{display:flex;gap:14px}.item main{min-width:0;flex:1}.error{color:#fca5a5}
+@media(max-width:650px){body{padding:14px}.search{grid-template-columns:1fr 1fr}.search input{grid-column:1/-1}.search button{grid-column:1/-1}}
+</style></head>
+<body>
+<header><div><h1>MediaHub 影视搜索</h1><div class="muted">按片名聚合已验证的网盘与影视资源站</div></div><nav><a href="/admin">管理中心</a> · <a href="/providers">资源站插件</a></nav></header>
+<section class="panel">
+<p class="muted">每次搜索只调用所选运行时的已验证插件。Java 请求只搜索 JAR，Python 请求只搜索 Python，不会跨运行时回退。</p>
+<form id="searchForm" class="search">
+<input id="keyword" maxlength="120" required placeholder="输入片名，例如：流浪地球2">
+<select id="runtime"><option value="python">Python 资源站</option><option value="jar">Java / JAR 资源站</option></select>
+<select id="mediaType"><option value="all">全部类型</option><option value="movie">电影</option><option value="tv">电视剧</option></select>
+<button id="searchButton">搜索</button>
+</form><div id="status" class="muted" aria-live="polite">输入片名开始搜索。</div><div id="stats" class="stats"></div>
+</section>
+<section id="results" aria-live="polite"></section>
+<script>
+(() => {
+const $=id=>document.getElementById(id);
+function node(tag,text,cls){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el;}
+function render(data){
+$("results").replaceChildren();
+if(!data.results.length){$("results").append(node("div","没有搜索到结果。请确认对应运行时已有已验证并启用的资源站插件。","panel muted"));return;}
+for(const item of data.results){
+ const card=node("article",undefined,"result"),wrap=node("div",undefined,"item");
+ if(item.poster){const img=node("img");img.src=item.poster;img.alt=item.title;img.className="poster";img.loading="lazy";wrap.append(img);}
+ const main=node("main"),title=node("h3",item.title+(item.year?" ("+item.year+")": ""));
+ main.append(title,node("div",(item.media_type==="movie"?"电影":item.media_type==="tv"?"电视剧":"类型未知")+(item.remarks?" · "+item.remarks:""),"muted"));
+ const sources=node("div",undefined,"sources");
+ for(const source of item.sources){
+  const box=node("div",undefined,"source");
+  box.append(node("strong",source.source_name+" · "+source.runtime),node("div","站点条目："+source.detail_id,"muted"));
+  const resource=source.resource;
+  if(resource){
+   if(resource.provider)box.append(node("div","网盘："+resource.provider));
+   if(resource.quality)box.append(node("div","清晰度："+resource.quality));
+   if(resource.share_url){const a=node("a","打开网盘分享");a.href=resource.share_url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
+   if(resource.access_code)box.append(node("div","分享码："+resource.access_code));
+  }
+  sources.append(box);
+ }
+ main.append(sources);wrap.append(main);card.append(wrap);$("results").append(card);
+}
+}
+$("searchForm").addEventListener("submit",async event=>{
+ event.preventDefault();const button=$("searchButton");button.disabled=true;$("status").textContent="正在搜索已启用的资源站…";$("stats").replaceChildren();$("results").replaceChildren();
+ try{
+  const params=new URLSearchParams({keyword:$("keyword").value.trim(),runtime:$("runtime").value,media_type:$("mediaType").value});
+  const response=await fetch("/api/v1/search?"+params.toString());
+  const data=await response.json();if(!response.ok)throw new Error(data.detail||"搜索失败");
+  $("status").textContent=data.message;
+  for(const label of ["运行时："+data.runtime,"资源站："+data.provider_count,"成功："+data.success_count,"失败："+data.failed_count,"影片："+data.result_count])$("stats").append(node("span",label,"chip"));
+  render(data);
+  const failures=data.providers.filter(p=>p.status==="error");
+  if(failures.length){const list=node("div",undefined,"panel");list.append(node("strong","部分资源站未响应"));for(const p of failures)list.append(node("div",p.source_name+"："+p.error,"error"));$("results").prepend(list);}
+ }catch(error){$("status").textContent=error.message;$("status").className="error";}
+ finally{button.disabled=false;}
+});
+})();
+</script></body></html>
