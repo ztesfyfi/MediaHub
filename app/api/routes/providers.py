@@ -191,8 +191,8 @@ async def verify_artifact(artifact_id: int, db: Session = Depends(get_db)) -> di
         if len(data["items"]) > 200:
             raise ProviderRuntimeError("协议验证失败：单次响应最多 200 条")
         normalized = normalize_items(data, source.id, source.name, row.runtime)
-        if data["items"] and not normalized:
-            raise ProviderRuntimeError("协议验证失败：结果条目必须包含 title 和 detail_id")
+        if len(normalized) != len(data["items"]):
+            raise ProviderRuntimeError("协议验证失败：每条结果都必须包含有效 title 和 detail_id")
         row.verified = True
         row.verification_message = "JSONL 协议、request_id、search 响应结构和文件 SHA-256 验证通过。"
     except Exception as exc:
