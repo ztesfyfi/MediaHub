@@ -40,6 +40,7 @@ def _artifact_read(row: ProviderArtifact, source: Source | None = None) -> dict:
         "id": row.id,
         "source_id": row.source_id,
         "source_name": source.name if source else None,
+        "source_status": source.status if source else None,
         "runtime": row.runtime,
         "version": row.version,
         "entry": row.entry,
