@@ -268,8 +268,8 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 首页即片名搜索：`/`（`/search` 为同一页面别名）；Provider 管理页面：`/providers`；系统信息：`/api/v1/system`。
 - 管理员先在“接口来源”登记逻辑资源站，将来源状态设为 `active`，再上传对应的 JAR 或 Python 产物。
 - 上传产物默认未验证、未启用；必须通过 JSONL 协议验证后，管理员才能启用。同一逻辑资源站、同一运行时只允许一个版本处于启用状态。
-- 搜索 API：`GET /api/v1/search?keyword=片名&runtime=python|jar&page=1&media_type=all|movie|tv`。
+- 搜索 API：`GET /api/v1/search?keyword=片名&runtime=python|jar&page=1&media_type=all|movie|tv`；详情/剧集 API：`GET /api/v1/detail?source_id=来源ID&detail_id=站点条目ID&runtime=python|jar`。
 - 每次搜索只调用请求指定的运行时，不跨栈 fallback；最多 32 个站点、每站最多 200 条、单站超时隔离、并发上限 5。
 - 同名、同年份、同媒体类型的结果合并为一条影片记录，同时保留各资源站 detail_id 和网盘资源定位信息。
 - Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
-- 当前只实现搜索和资源结果展示。详情/剧集、网盘官方授权、真实播放地址解析与播放验证仍是后续阶段；搜索到分享链接不等于已可播放。
+- 当前已实现搜索、资源结果展示和 Provider 详情/剧集查询。网盘官方授权、真实播放地址解析与播放验证仍是后续阶段；搜索到分享链接或剧集条目不等于已可播放。
