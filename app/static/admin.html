@@ -179,6 +179,9 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
   $("statusFilter").addEventListener("change", loadSources);
+  $("qualityTierFilter").addEventListener("change", loadSources);
+  $("minScoreFilter").addEventListener("change", loadSources);
+  $("lastCheckFilter").addEventListener("change", loadSources);
   let pollTimer = null;
   function renderTask(task) {
     $("taskProgress").style.display = "block";
@@ -426,19 +429,28 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   async function loadSources() {
     const holder = $("sourceList"); holder.className = "empty"; holder.textContent = "正在加载……";
     try {
-      const query = $("statusFilter").value;
-      const rows = await api("/api/v1/sources" + (query ? "?status=" + encodeURIComponent(query) : ""));
+      const params = new URLSearchParams({limit:"200"});
+      if ($("statusFilter").value) params.set("status", $("statusFilter").value);
+      if ($("qualityTierFilter").value) params.set("quality_tier", $("qualityTierFilter").value);
+      if ($("minScoreFilter").value) params.set("min_score", $("minScoreFilter").value);
+      if ($("lastCheckFilter").value) params.set("last_check_status", $("lastCheckFilter").value);
+      const rows = await api("/api/v1/sources?" + params.toString());
       const counts = {"优选":0,"观察":0,"待复检":0,"淘汰":0,"unrated":0};
       rows.forEach(row => { counts[row.quality_tier || "unrated"] = (counts[row.quality_tier || "unrated"] || 0) + 1; });
       $("qualitySummary").textContent = "当前列表质量分层：优选 " + counts["优选"] + " · 观察 " + counts["观察"] + " · 待复检 " + counts["待复检"] + " · 淘汰 " + counts["淘汰"] + " · 未评分 " + counts.unrated + "。需执行 L2 才能进入优选池。";
       if (!rows.length) { holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; return; }
       const table = document.createElement("table");
       const head = document.createElement("thead");
-      head.innerHTML = "<tr><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>质量分</th><th>质量层级</th><th>最近检测</th><th>操作</th></tr>";
+      head.innerHTML = "<tr><th><input id='selectAllSources' type='checkbox' aria-label='全选当前列表'></th><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>质量分</th><th>质量层级</th><th>最近检测</th><th>操作</th></tr>";
       table.appendChild(head);
       const body = document.createElement("tbody");
       for (const row of rows) {
         const tr = document.createElement("tr");
+        const selectCell = document.createElement("td");
+        const selectBox = document.createElement("input");
+        selectBox.type = "checkbox"; selectBox.dataset.sourceSelect = String(row.id);
+        selectBox.setAttribute("aria-label", "选择 " + row.name);
+        selectCell.appendChild(selectBox); tr.appendChild(selectCell);
         for (const value of [row.name,row.source_type,row.url,row.status, row.quality_score == null ? "—" : String(row.quality_score), row.quality_tier || "未评分"]) {
           const td = document.createElement("td"); td.textContent = value || "—";
           if (value === row.url) td.className = "hide-mobile";
@@ -483,6 +495,9 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         tr.appendChild(action); body.appendChild(tr);
       }
       table.appendChild(body); holder.className = ""; holder.replaceChildren(table);
+      $("selectAllSources").addEventListener("change", (event) => {
+        holder.querySelectorAll("input[data-source-select]").forEach(box => { box.checked = event.target.checked; });
+      });
     } catch (error) {
       holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
     }
