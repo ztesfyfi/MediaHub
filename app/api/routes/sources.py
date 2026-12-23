@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -5,7 +7,7 @@ from sqlalchemy.orm import Session
 from pydantic import ValidationError
 
 from app.api.dependencies import require_admin
-from app.api.schemas import ProbeResult, SourceBulkImportRequest, SourceCreate, SourceRead, SourceUpdate
+from app.api.schemas import ProbeResult, SourceBulkActionRequest, SourceBulkImportRequest, SourceCreate, SourceRead, SourceUpdate
 from app.db import get_db
 from app.models import Source, SourceCheck
 from app.services.probe import LEVEL_BASIC, probe_source
@@ -39,20 +41,46 @@ def _fill_last_check(db: Session, sources: list[Source]) -> None:
         source.last_check_status = latest_map.get(source.id)
 
 
+
 @router.get("", response_model=list[SourceRead])
 def list_sources(
     status_filter: str | None = Query(default=None, alias="status"),
     source_type: str | None = Query(default=None),
+    quality_tier: str | None = Query(default=None),
+    min_score: int | None = Query(default=None, ge=0, le=100),
+    max_score: int | None = Query(default=None, ge=0, le=100),
+    last_check_status: str | None = Query(default=None, pattern="^(ok|warn|fail)$"),
+    checked_after: datetime | None = Query(default=None),
+    checked_before: datetime | None = Query(default=None),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> list[Source]:
-    statement = select(Source).order_by(Source.updated_at.desc()).offset(offset).limit(limit)
+    statement = select(Source).order_by(Source.updated_at.desc())
     if status_filter:
         statement = statement.where(Source.status == status_filter)
     if source_type:
         statement = statement.where(Source.source_type == source_type)
-    sources = list(db.scalars(statement).all())
+    if quality_tier:
+        statement = statement.where(Source.quality_tier == quality_tier)
+    if min_score is not None:
+        statement = statement.where(Source.quality_score >= min_score)
+    if max_score is not None:
+        statement = statement.where(Source.quality_score <= max_score)
+    if checked_after:
+        statement = statement.where(Source.last_checked_at >= checked_after)
+    if checked_before:
+        statement = statement.where(Source.last_checked_at <= checked_before)
+    if last_check_status:
+        latest_status = (
+            select(SourceCheck.status)
+            .where(SourceCheck.source_id == Source.id)
+            .order_by(SourceCheck.checked_at.desc(), SourceCheck.id.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        statement = statement.where(latest_status == last_check_status)
+    sources = list(db.scalars(statement.offset(offset).limit(limit)).all())
     _fill_last_check(db, sources)
     return sources
 
@@ -143,6 +171,45 @@ def import_sources_from_text(
         "items": [{"name": item.name, "url": item.url} for item in created],
         "errors": invalid[:100],
         "message": f"导入完成：新增 {len(created)} 条，重复 {duplicates} 条，异常 {len(invalid)} 条",
+    }
+
+
+
+@router.post("/bulk-action")
+def bulk_source_action(payload: SourceBulkActionRequest, db: Session = Depends(get_db)) -> dict:
+    sources = list(db.scalars(select(Source).where(Source.id.in_(payload.ids))).all())
+    found = {source.id for source in sources}
+    missing = sorted(set(payload.ids) - found)
+
+    if payload.action == "enable":
+        for source in sources:
+            source.enabled = True
+            if source.status == "disabled":
+                source.status = "candidate"
+        updated = len(sources)
+        deleted = 0
+    elif payload.action == "quarantine":
+        for source in sources:
+            source.status = "quarantined"
+            source.enabled = True
+        updated = len(sources)
+        deleted = 0
+    else:
+        for source in sources:
+            db.query(Source).filter(Source.duplicate_of == source.id).update(
+                {Source.duplicate_of: None}, synchronize_session=False
+            )
+            db.delete(source)
+        updated = 0
+        deleted = len(sources)
+
+    db.commit()
+    return {
+        "action": payload.action,
+        "requested": len(payload.ids),
+        "updated": updated,
+        "deleted": deleted,
+        "missing_ids": missing,
     }
 
 
