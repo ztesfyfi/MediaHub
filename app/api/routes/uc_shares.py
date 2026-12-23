@@ -25,8 +25,11 @@ _SHARE_PATH = re.compile(r"^/s/([A-Za-z0-9_-]{4,160})/?$")
 def normalize_uc_share_url(value: str) -> tuple[str, str]:
     """Accept only known UC share hosts and canonical /s/{share_id} paths."""
     raw = value.strip().strip("<>()[]{}，。；;")
-    parsed = urlsplit(raw if "://" in raw else "https://" + raw)
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = urlsplit(raw if "://" in raw else "https://" + raw)
+        host = (parsed.hostname or "").lower()
+    except ValueError as exc:
+        raise ValueError("分享链接 URL 格式不正确") from exc
     if parsed.scheme not in {"http", "https"} or host not in _ALLOWED_HOSTS:
         raise ValueError("不是受支持的 UC 网盘分享链接")
     try:
