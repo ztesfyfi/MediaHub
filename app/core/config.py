@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field\nfrom pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     admin_token: str = ""
     publish_token: str = ""
     auto_probe_enabled: bool = True
-    auto_probe_interval_hours: int = 12
-    auto_probe_limit: int = 200
+    auto_probe_interval_hours: int = Field(default=12, ge=1, le=168)
+    auto_probe_limit: int = Field(default=200, ge=1, le=5000)
     log_level: str = "INFO"
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None
