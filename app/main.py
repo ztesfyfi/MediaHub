@@ -14,12 +14,11 @@ from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
 from app.db import SessionLocal, init_db
-from app.services.auto_probe import auto_probe_loop\nfrom app.services.tasks import process_logs, tasks
+from app.services.auto_probe import auto_probe_loop
+from app.services.tasks import process_logs, tasks
 
 STATIC_DIR = Path(__file__).parent / "static"
 
-# 集中日志配置：级别由 MEDIAHUB_LOG_LEVEL 控制，格式统一便于 NAS 日志排查。
-# 额外挂载环形缓冲 handler，让管理页能查询最近的处理日志。
 _LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -33,9 +32,18 @@ logger = logging.getLogger("mediahub")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    tasks.restore()
+    scheduler = asyncio.create_task(auto_probe_loop())
     logger.info("MediaHub %s 启动完成（环境=%s）", settings.version, settings.environment)
-    yield
-    logger.info("MediaHub 已停止")
+    try:
+        yield
+    finally:
+        scheduler.cancel()
+        try:
+            await scheduler
+        except asyncio.CancelledError:
+            pass
+        logger.info("MediaHub 已停止")
 
 
 app = FastAPI(
