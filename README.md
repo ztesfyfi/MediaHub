@@ -271,5 +271,5 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 搜索 API：`GET /api/v1/search?keyword=片名&runtime=python|jar&page=1&media_type=all|movie|tv`。
 - 每次搜索只调用请求指定的运行时，不跨栈 fallback；最多 32 个站点、每站最多 200 条、单站超时隔离、并发上限 5。
 - 同名、同年份、同媒体类型的结果合并为一条影片记录，同时保留各资源站 detail_id 和网盘资源定位信息。
-- Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 17，进程堆内存限制 128 MiB。
+- Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
 - 当前只实现搜索和资源结果展示。详情/剧集、网盘官方授权、真实播放地址解析与播放验证仍是后续阶段；搜索到分享链接不等于已可播放。
