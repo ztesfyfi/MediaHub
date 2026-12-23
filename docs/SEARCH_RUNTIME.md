@@ -140,6 +140,10 @@ MediaHub 采用“片名搜索 -> 多站点聚合 -> 资源详情 -> 授权检�
 - 结果以标准化标题、年份、媒体类型去重，合并时保留各站 detail_id、网盘类型、分享 URL 和分享码。
 - 结果暂不持久化；本阶段只完成搜索链路与前端展示，不宣称完成 detail/episode/resolve 或网盘账号授权播放。
 
+### 详情与剧集
+- `GET /api/v1/detail?source_id=...&detail_id=...&runtime=python|jar`：只调用该来源、该运行时当前已启用且已验证、声明 `detail` 能力的产物。
+- 响应统一为影片元数据和 `episodes[]`；每集包含名称、detail_id 和可选网盘分享资源信息。无 detail 能力时返回 409，不跨运行时 fallback。
+
 ### 运行时与 NAS
 - Docker 镜像安装 OpenJDK 21 headless，以支持 JAR Provider；Python Provider 使用容器 Python 3.12。
 - Java 子进程设置 `-Xms16m -Xmx128m -XX:+UseSerialGC`，降低 NAS 内存占用。
