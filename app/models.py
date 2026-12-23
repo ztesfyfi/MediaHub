@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -165,6 +165,12 @@ class ProviderArtifact(Base):
     """One verified runtime build for a logical search provider."""
 
     __tablename__ = "provider_artifacts"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id", "runtime", "version",
+            name="uq_provider_artifact_source_runtime_version",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     source_id: Mapped[int] = mapped_column(
