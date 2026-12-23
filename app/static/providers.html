@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>MediaHub Provider 管理</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#e8edf5;background:#101722}*{box-sizing:border-box}
+body{margin:0;padding:24px;max-width:1000px;margin-inline:auto}h1{margin:0}a{color:#93c5fd}
+.panel{background:#192435;border:1px solid #2b3b51;border-radius:14px;padding:18px;margin-top:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}label{display:block;font-size:13px;color:#b8c5d7;margin-bottom:6px}
+input,select,button{font:inherit;border-radius:8px;border:1px solid #3a4d66;padding:10px;background:#111c2b;color:#edf3fb;width:100%}
+button{cursor:pointer;background:#2563eb;border:0;font-weight:600}button.secondary{background:#334155}
+.muted{color:#9aa8bb}.toolbar{display:flex;gap:8px;align-items:center}.toolbar button{width:auto}
+table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #2b3b51;overflow-wrap:anywhere}
+.status{margin-top:12px;white-space:pre-wrap}.error{color:#fca5a5}
+@media(max-width:640px){body{padding:14px}table{font-size:13px}}
+</style></head><body>
+<header><h1>资源站 Provider 管理</h1><p><a href="/search">影视搜索</a> · <a href="/admin">管理中心</a></p></header>
+<section class="panel"><h2>管理员令牌</h2><div class="toolbar"><input id="token" type="password" placeholder="输入 MediaHub 管理员令牌"><button id="saveToken">保存</button></div><p class="muted">与管理中心使用同一个 sessionStorage 令牌。</p></section>
+<section class="panel"><h2>上传逻辑资源站产物</h2><p class="muted">先在管理中心创建逻辑来源，并将来源状态设为 active。此处上传单文件 JAR 或 Python Provider；Python 插件依赖需由插件本身自包含。上传后必须先验证，再手动启用。</p>
+<form id="uploadForm">
+<div class="grid">
+<div><label for="source">逻辑资源站</label><select id="source" required></select></div>
+<div><label for="runtime">运行时</label><select id="runtime"><option value="python">Python</option><option value="jar">Java / JAR</option></select></div>
+<div><label for="version">版本号</label><input id="version" required maxlength="40" value="1.0.0"></div>
+<div><label for="capabilities">能力（逗号分隔）</label><input id="capabilities" value="search"></div>
+<div><label for="timeout">超时秒数</label><input id="timeout" type="number" min="1" max="60" value="12"></div>
+<div><label for="artifact">插件文件（最大 50 MiB）</label><input id="artifact" type="file" required></div>
+</div><div class="toolbar" style="margin-top:12px"><button id="uploadButton">上传并登记</button><button class="secondary" id="refresh" type="button">刷新列表</button></div>
+</form><div id="status" class="status muted" aria-live="polite"></div></section>
+<section class="panel"><h2>已登记插件</h2><div id="artifacts" class="muted">正在加载…</div></section>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),key="mediahub_admin_token";
+const token=()=>sessionStorage.getItem(key)||"";
+async function api(path,options={}){
+ const headers={"X-Admin-Token":token(),...(options.headers||{})};
+ if(options.body && !(options.body instanceof FormData))headers["Content-Type"]="application/json";
+ const r=await fetch(path,{...options,headers});const data=r.status===204?null:await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(data.detail||("HTTP "+r.status));return data;
+}
+function say(message,error=false){$("status").textContent=message;$("status").className="status "+(error?"error":"muted");}
+async function loadSources(){
+ const rows=await api("/api/v1/sources?limit=200");$("source").replaceChildren();
+ for(const row of rows){const option=document.createElement("option");option.value=row.id;option.textContent="#"+row.id+" · "+row.name+" · "+row.status;$("source").append(option);}
+}
+async function loadArtifacts(){
+ const rows=await api("/api/v1/providers");const holder=$("artifacts");holder.replaceChildren();
+ if(!rows.length){holder.textContent="尚未登记 Provider 产物。";return;}
+ const table=document.createElement("table"),head=document.createElement("thead");head.innerHTML="<tr><th>资源站</th><th>运行时 / 版本</th><th>验证</th><th>启用</th><th>操作</th></tr>";table.append(head);
+ const body=document.createElement("tbody");
+ for(const row of rows){
+  const tr=document.createElement("tr");
+  for(const value of [row.source_name,row.runtime+" / "+row.version,row.verified?"已验证":"未验证",row.enabled?"已启用":"未启用"]){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+  const action=document.createElement("td");
+  const verify=document.createElement("button");verify.className="secondary";verify.textContent="验证";
+  verify.addEventListener("click",async()=>{try{await api("/api/v1/providers/"+row.id+"/verify",{method:"POST"});say("验证通过。");await loadArtifacts();}catch(e){say("验证失败："+e.message,true);}});
+  action.append(verify);
+  const toggle=document.createElement("button");toggle.style.marginLeft="6px";toggle.textContent=row.enabled?"停用":"启用";
+  toggle.disabled=!row.verified;toggle.addEventListener("click",async()=>{try{await api("/api/v1/providers/"+row.id,{method:"PATCH",body:JSON.stringify({enabled:!row.enabled})});await loadArtifacts();}catch(e){say(e.message,true);}});
+  action.append(toggle);tr.append(action);body.append(tr);
+ }
+ table.append(body);holder.append(table);
+}
+$("saveToken").addEventListener("click",()=>{const value=$("token").value.trim();if(!value){say("请输入令牌",true);return;}sessionStorage.setItem(key,value);$("token").value="";say("令牌已保存。");refreshAll();});
+$("refresh").addEventListener("click",refreshAll);
+async function refreshAll(){try{await Promise.all([loadSources(),loadArtifacts()]);say("数据已刷新。");}catch(e){say(e.message,true);}}
+$("uploadForm").addEventListener("submit",async event=>{
+ event.preventDefault();const file=$("artifact").files[0];if(!file){say("请选择插件文件",true);return;}
+ const data=new FormData();data.set("runtime",$("runtime").value);data.set("version",$("version").value.trim());data.set("capabilities",$("capabilities").value.trim());data.set("timeout_seconds",$("timeout").value);data.set("file",file);
+ const button=$("uploadButton");button.disabled=true;say("正在上传…");
+ try{const row=await api("/api/v1/providers/sources/"+$("source").value+"/artifacts/upload",{method:"POST",body:data});say("上传成功：产物 #"+row.id+"，SHA-256 "+row.sha256+"。请点击“验证”，通过后再启用。");$("artifact").value="";await loadArtifacts();}
+ catch(e){say("上传失败："+e.message,true);}finally{button.disabled=false;}
+});
+if(token())refreshAll();else say("请先输入管理员令牌。");
+})();
+</script></body></html>
