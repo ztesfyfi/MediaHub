@@ -23,7 +23,7 @@ def upgrade() -> None:
         sa.Column("share_id", sa.String(160), nullable=False),
         sa.Column("title", sa.String(300), nullable=True),
         sa.Column("file_name", sa.String(500), nullable=True),
-        sa.Column("file_size_bytes", sa.Integer(), nullable=True),
+        sa.Column("file_size_bytes", sa.BigInteger(), nullable=True),
         sa.Column("quality_label", sa.String(24), nullable=False, server_default="未知"),
         sa.Column("quality_evidence", sa.String(32), nullable=False, server_default="unverified"),
         sa.Column("status", sa.String(20), nullable=False, server_default="candidate"),
