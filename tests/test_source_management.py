@@ -117,3 +117,29 @@ def test_bulk_action_rejects_duplicate_ids(client):
         json={"action": "enable", "ids": [1, 1]},
     )
     assert response.status_code == 422
+
+
+def test_l1_failure_quarantines_and_success_restores_preferred_active_source(client):
+    from app.services.source_check import record_check
+
+    source_id = add_source("recoverable-active", status="active", score=92, tier="优选")
+    with db_module.SessionLocal() as db:
+        source = db.get(Source, source_id)
+        record_check(db, source, {
+            "level": "L1", "status": "fail", "response_ms": 9000,
+            "site_count": 0, "message": "temporary timeout",
+        })
+        assert source.status == "quarantined"
+        assert source.enabled is True
+        assert source.source_metadata["quarantined_from"] == "active"
+
+    with db_module.SessionLocal() as db:
+        source = db.get(Source, source_id)
+        record_check(db, source, {
+            "level": "L1", "status": "ok", "detected_type": "cms_json",
+            "response_ms": 500, "site_count": 5, "searchable": True,
+            "message": "recovered",
+        })
+        assert source.status == "active"
+        assert source.enabled is True
+        assert "quarantined_from" not in source.source_metadata
