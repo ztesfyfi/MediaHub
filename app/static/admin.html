@@ -123,9 +123,9 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
 
   <section class="panel">
     <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
-      <select id="statusFilter" style="max-width:180px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select>
+      <div class="toolbar"><select id="statusFilter" style="max-width:140px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select><select id="qualityTierFilter" style="max-width:130px"><option value="">全部质量层级</option><option>优选</option><option>观察</option><option>待复检</option><option>淘汰</option><option>重复</option></select><input id="minScoreFilter" type="number" min="0" max="100" placeholder="最低分" style="max-width:90px"><select id="lastCheckFilter" style="max-width:120px"><option value="">全部检测结果</option><option value="ok">成功</option><option value="warn">警告</option><option value="fail">失败</option></select></div>
     </div>
-    <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button></div>
+    <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button><select id="bulkSourceAction" style="max-width:150px"><option value="enable">批量启用</option><option value="quarantine">批量隔离</option><option value="delete">批量删除</option></select><button id="bulkSourceApply" class="secondary" type="button">执行批量操作</button></div>
     <div id="probeResult" class="muted" style="margin-top:8px"></div>
     <div id="schedulerStatus" class="muted" style="margin-top:6px">正在读取自动检测设置…</div>
     <div id="taskProgress" class="progress" style="display:none" aria-live="polite">
