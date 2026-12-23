@@ -30,9 +30,9 @@ async def test_python_provider_uses_shared_jsonl_protocol(tmp_path: Path):
     script.write_text(
         "import json,sys\n"
         "req=json.loads(sys.stdin.readline())\n"
-        f"print(json.dumps({{'protocol': {PROTOCOL!r}, "
-        "'request_id': req['request_id'], 'ok': True, "
-        "'data': {'items': [{'title': req['params']['keyword']}]}}}))\n"
+        "response={'protocol': " + repr(PROTOCOL) + ", 'request_id': req['request_id'], "
+        "'ok': True, 'data': {'items': [{'title': req['params']['keyword']}]}}\n"
+        "print(json.dumps(response))\n"
     )
     manifest = ProviderManifest(
         plugin_id="test.site",
