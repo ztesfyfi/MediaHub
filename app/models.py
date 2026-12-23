@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -121,7 +121,7 @@ class CloudDriveShare(Base):
     share_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     title: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
     file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     quality_label: Mapped[str] = mapped_column(String(24), nullable=False, default="未知", index=True)
     quality_evidence: Mapped[str] = mapped_column(String(32), nullable=False, default="unverified", index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="candidate", index=True)
