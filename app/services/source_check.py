@@ -58,6 +58,11 @@ def record_check(db: Session, source: Source, result: dict) -> None:
     # L1 失败先隔离但保留自动复检资格；L2 判定淘汰/重复则保持禁用。
     # 恢复可达后回到候选池，不自动提升为 active，正式发布仍需人工确认。
     if result["status"] == "fail" and source.quality_tier not in {"淘汰", "重复"}:
+        if source.status != "quarantined":
+            source.source_metadata = {
+                **(source.source_metadata or {}),
+                "quarantined_from": source.status,
+            }
         source.status = "quarantined"
         source.enabled = True
     elif (
@@ -65,6 +70,10 @@ def record_check(db: Session, source: Source, result: dict) -> None:
         and source.status == "quarantined"
         and source.quality_tier not in {"淘汰", "重复"}
     ):
-        source.status = "candidate"
+        previous_status = (source.source_metadata or {}).pop("quarantined_from", None)
+        if previous_status == "active" and source.quality_tier == "优选" and (source.quality_score or 0) >= 80:
+            source.status = "active"
+        else:
+            source.status = "candidate"
         source.enabled = True
     db.commit()
