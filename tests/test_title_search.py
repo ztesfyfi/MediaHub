@@ -79,7 +79,7 @@ def _upload_python_provider(client, source_id: int, title: str, detail_id: str, 
         data={
             "runtime": "python",
             "version": version,
-            "capabilities": "search",
+            "capabilities": "search,detail",
             "timeout_seconds": "5",
         },
         files={"file": ("provider.py", _python_provider(title, detail_id), "text/x-python")},
@@ -142,6 +142,13 @@ def test_title_search_upload_verify_enable_and_merge(client):
     assert len(data["results"][0]["sources"]) == 2
     assert {item["detail_id"] for item in data["results"][0]["sources"]} == {"a-1-new", "b-2"}
     assert data["results"][0]["sources"][0]["resource"]["access_code"] == "2468"
+    detail = client.get("/api/v1/detail", params={
+        "source_id": first, "detail_id": "a-1-new", "runtime": "python"
+    })
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["title"] == "流浪地球2"
+    assert detail.json()["episodes"][0]["detail_id"] == "ep-1"
+    assert detail.json()["episodes"][0]["resource"]["share_url"] == "https://drive.uc.cn/s/Abcd1234"
 
 
 def test_search_never_falls_back_to_other_runtime(client):
