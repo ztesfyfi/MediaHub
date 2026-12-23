@@ -141,3 +141,21 @@ class PublishSnapshot(Base):
     source_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class TaskExecution(Base):
+    """Durable task state and bounded progress log for single-instance NAS use."""
+    __tablename__ = "task_executions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    processed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    success: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[float] = mapped_column(Integer, nullable=False)
+    started_at: Mapped[float | None] = mapped_column(Integer, nullable=True)
+    finished_at: Mapped[float | None] = mapped_column(Integer, nullable=True)
+    logs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
