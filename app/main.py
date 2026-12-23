@@ -67,14 +67,20 @@ app.include_router(providers_router, prefix="/api/v1")
 app.include_router(search_router, prefix="/api/v1")
 
 
-@app.get("/", tags=["系统"])
-def index() -> dict[str, str]:
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    """The product homepage is the title-search experience."""
+    return FileResponse(STATIC_DIR / "search.html")
+
+
+@app.get("/api/v1/system", tags=["系统"])
+def system_info() -> dict[str, str]:
     return {
         "name": settings.app_name,
         "version": settings.version,
         "status": settings.environment,
         "admin": "/admin",
-        "search": "/search",
+        "search": "/",
         "providers": "/providers",
         "api_docs": "/docs" if settings.docs_enabled else "disabled",
         "health": "/health/ready",
