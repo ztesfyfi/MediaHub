@@ -35,3 +35,5 @@ jobs:
         run: python -m pytest -q
       - name: Docker 镜像构建验证
         run: docker build --pull -t mediahub:ci .
+      - name: 容器内 Java Runtime 冒烟测试
+        run: docker run --rm --entrypoint java mediahub:ci -version
