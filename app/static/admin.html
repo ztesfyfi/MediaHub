@@ -89,6 +89,19 @@ https://another.example/api.php/provide/vod/"></textarea>
   </section>
 
 
+
+  <section class="panel">
+    <h2>TVBox 稳定发布</h2>
+    <p class="muted">只发布已启用、状态为 active、质量层级为“优选”且评分不低于 80 的来源。生成快照后，订阅地址固定读取最新版本；历史版本可回滚。</p>
+    <div class="toolbar">
+      <button id="publishCreateButton" type="button">生成发布快照</button>
+      <button id="publishRefreshButton" class="secondary" type="button">刷新版本</button>
+    </div>
+    <p id="publishResult" class="notice" role="status"></p>
+    <p class="muted">TVBox 订阅地址格式：<code>/p/你的MEDIAHUB_PUBLISH_TOKEN.json</code>（需先在服务环境变量中配置 token）</p>
+    <div id="publishSnapshots" class="empty">加载发布历史…</div>
+  </section>
+
   <section class="panel">
     <div class="top"><div><h2>UC 网盘分享资源库</h2><div class="muted">登记分享链接和文件元数据；不登录 UC 账号、不解析私有接口，也不代表分享链接可直接播放。</div></div>
       <button id="ucRefreshButton" class="secondary" type="button" style="width:auto">刷新资源库</button>
@@ -507,7 +520,44 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("ucSearch").addEventListener("change",loadUCShareLibrary);
   $("ucQualityFilter").addEventListener("change",loadUCShareLibrary);
   $("ucEvidenceFilter").addEventListener("change",loadUCShareLibrary);
-\n  if (getToken()) { loadSources(); loadUCShareLibrary(); }
+
+  async function loadPublishSnapshots() {
+    const holder=$("publishSnapshots");
+    try {
+      const rows=await api("/api/v1/publish/snapshots?limit=30");
+      holder.replaceChildren();
+      if(!rows.length){holder.className="empty";holder.textContent="尚无发布快照，请先生成第一版。";return;}
+      holder.className="";
+      const table=document.createElement("table");
+      table.innerHTML="<thead><tr><th>版本</th><th>来源数</th><th>SHA-256</th><th>创建时间</th><th>操作</th></tr></thead>";
+      const body=document.createElement("tbody");
+      for(const row of rows){
+        const tr=document.createElement("tr");
+        for(const value of ["v"+row.version,row.source_count,row.sha256.slice(0,16)+"…",new Date(row.created_at).toLocaleString()]){
+          const td=document.createElement("td");td.textContent=value;tr.appendChild(td);
+        }
+        const td=document.createElement("td");
+        const rollback=document.createElement("button");rollback.className="secondary";rollback.style.width="auto";rollback.textContent="回滚到此版";
+        rollback.addEventListener("click",async()=>{
+          if(!window.confirm("将历史版本 v"+row.version+" 作为新版本重新发布？"))return;
+          try{const result=await api("/api/v1/publish/rollback/"+row.id,{method:"POST"});$("publishResult").textContent="已创建回滚版本 v"+result.version;loadPublishSnapshots();}
+          catch(error){$("publishResult").textContent="回滚失败："+error.message;}
+        });
+        td.appendChild(rollback);tr.appendChild(td);body.appendChild(tr);
+      }
+      table.appendChild(body);holder.appendChild(table);
+    }catch(error){holder.className="empty";holder.textContent="发布历史加载失败："+error.message;}
+  }
+  $("publishCreateButton").addEventListener("click",async()=>{
+    const button=$("publishCreateButton");button.disabled=true;button.textContent="生成中…";
+    try{const result=await api("/api/v1/publish/snapshot",{method:"POST"});$("publishResult").textContent="发布成功：v"+result.version+"，收录 "+result.source_count+" 个来源。";loadPublishSnapshots();}
+    catch(error){$("publishResult").textContent="发布失败："+error.message;}
+    finally{button.disabled=false;button.textContent="生成发布快照";}
+  });
+  $("publishRefreshButton").addEventListener("click",loadPublishSnapshots);
+
+
+  if (getToken()) { loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
