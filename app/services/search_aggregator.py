@@ -146,6 +146,8 @@ async def search_titles(
         async with semaphore:
             data = await run_provider(manifest, plugin_dir, "search", params)
         items = normalize_items(data, source.id, source.name, runtime)
+        if media_type != "all":
+            items = [item for item in items if item["media_type"] in {media_type, "unknown"}]
         return {
             "source_id": source.id,
             "source_name": source.name,
@@ -163,7 +165,9 @@ async def search_titles(
     provider_stats = []
     merged: dict[tuple[str, int | None, str], dict] = {}
     for (artifact, source), outcome in zip(rows, outcomes, strict=True):
-        if isinstance(outcome, BaseException):
+        if isinstance(outcome, asyncio.CancelledError):
+            raise outcome
+        if isinstance(outcome, Exception):
             provider_stats.append({
                 "source_id": source.id,
                 "source_name": source.name,
