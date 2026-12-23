@@ -55,10 +55,16 @@ def record_check(db: Session, source: Source, result: dict) -> None:
     source.last_checked_at = utc_now()
     source.last_check_level = result["level"]
     source.last_check_status = result["status"]
-    # 可达即回到候选池；不可达则隔离，便于人工复核。不自动启用为 active。
-    if result["status"] == "ok" and source.status == "quarantined":
+    # L1 失败先隔离但保留自动复检资格；L2 判定淘汰/重复则保持禁用。
+    # 恢复可达后回到候选池，不自动提升为 active，正式发布仍需人工确认。
+    if result["status"] == "fail" and source.quality_tier not in {"淘汰", "重复"}:
+        source.status = "quarantined"
+        source.enabled = True
+    elif (
+        result["status"] == "ok"
+        and source.status == "quarantined"
+        and source.quality_tier not in {"淘汰", "重复"}
+    ):
         source.status = "candidate"
         source.enabled = True
-    elif result["status"] == "fail" and source.status == "active":
-        source.status = "quarantined"
     db.commit()
