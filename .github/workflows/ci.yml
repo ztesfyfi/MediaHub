@@ -33,3 +33,5 @@ jobs:
         run: ruff check app tests
       - name: 单元测试
         run: python -m pytest -q
+      - name: Docker 镜像构建验证
+        run: docker build --pull -t mediahub:ci .
