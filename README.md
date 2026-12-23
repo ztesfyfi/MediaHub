@@ -265,7 +265,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 ## 影视片名搜索与 Provider 插件
 
-- 搜索页面：`/search`；Provider 管理页面：`/providers`。
+- 首页即片名搜索：`/`（`/search` 为同一页面别名）；Provider 管理页面：`/providers`；系统信息：`/api/v1/system`。
 - 管理员先在“接口来源”登记逻辑资源站，将来源状态设为 `active`，再上传对应的 JAR 或 Python 产物。
 - 上传产物默认未验证、未启用；必须通过 JSONL 协议验证后，管理员才能启用。同一逻辑资源站、同一运行时只允许一个版本处于启用状态。
 - 搜索 API：`GET /api/v1/search?keyword=片名&runtime=python|jar&page=1&media_type=all|movie|tv`。
