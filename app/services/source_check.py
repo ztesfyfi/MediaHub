@@ -70,7 +70,9 @@ def record_check(db: Session, source: Source, result: dict) -> None:
         and source.status == "quarantined"
         and source.quality_tier not in {"淘汰", "重复"}
     ):
-        previous_status = (source.source_metadata or {}).pop("quarantined_from", None)
+        metadata = dict(source.source_metadata or {})
+        previous_status = metadata.pop("quarantined_from", None)
+        source.source_metadata = metadata
         if previous_status == "active" and source.quality_tier == "优选" and (source.quality_score or 0) >= 80:
             source.status = "active"
         else:
