@@ -11,7 +11,7 @@ h1{margin:0;font-size:27px}a{color:#93c5fd}button,input,select{font:inherit;bord
 button{cursor:pointer;background:#2563eb;border:0;font-weight:650}.search{display:grid;grid-template-columns:1fr 150px 130px auto;gap:10px;margin:24px 0}
 .panel,.result{background:#192435;border:1px solid #2b3b51;border-radius:14px;padding:16px;margin:12px 0}
 .muted{color:#9aa8bb}.stats{display:flex;gap:8px;flex-wrap:wrap}.chip{background:#26364b;border-radius:20px;padding:5px 10px;font-size:13px}
-.result h3{margin:0 0 8px}.sources{display:grid;gap:8px;margin-top:12px}.source{background:#111c2b;border-radius:10px;padding:12px}
+.result h3{margin:0 0 8px}.sources{display:grid;gap:8px;margin-top:12px}.source{background:#111c2b;border-radius:10px;padding:12px}.episodes{margin-top:10px;padding:10px;border:1px solid #3a4d66;border-radius:8px;display:grid;gap:8px}
 .source a{overflow-wrap:anywhere}.poster{width:70px;height:100px;object-fit:cover;border-radius:8px;background:#26364b}
 .item{display:flex;gap:14px}.item main{min-width:0;flex:1}.error{color:#fca5a5}
 @media(max-width:650px){body{padding:14px}.search{grid-template-columns:1fr 1fr}.search input{grid-column:1/-1}.search button{grid-column:1/-1}}
@@ -51,6 +51,28 @@ for(const item of data.results){
    if(resource.share_url){const a=node("a","打开网盘分享");a.href=resource.share_url;a.target="_blank";a.rel="noopener noreferrer";box.append(a);}
    if(resource.access_code)box.append(node("div","分享码："+resource.access_code));
   }
+  const detailButton=node("button","查看详情 / 剧集");
+  detailButton.addEventListener("click",async()=>{
+   detailButton.disabled=true;detailButton.textContent="加载详情…";
+   try{
+    const params=new URLSearchParams({source_id:String(source.source_id),detail_id:source.detail_id,runtime:source.runtime});
+    const response=await fetch("/api/v1/detail?"+params.toString());
+    const detail=await response.json();if(!response.ok)throw new Error(detail.detail||"详情获取失败");
+    const panel=node("div",undefined,"episodes");
+    panel.append(node("strong",detail.title||"影片详情"));
+    if(!detail.episodes.length)panel.append(node("div","该站点没有返回剧集列表。","muted"));
+    for(const episode of detail.episodes){
+     const row=node("div",episode.name+" · "+episode.detail_id);
+     if(episode.resource&&episode.resource.share_url){
+      const link=node("a","打开该集网盘分享");link.href=episode.resource.share_url;link.target="_blank";link.rel="noopener noreferrer";row.append(" · ",link);
+     }
+     if(episode.resource&&episode.resource.access_code)row.append(node("span"," 分享码："+episode.resource.access_code));
+     panel.append(row);
+    }
+    box.append(panel);detailButton.remove();
+   }catch(error){detailButton.textContent="详情失败："+error.message;detailButton.disabled=false;}
+  });
+  box.append(detailButton);
   sources.append(box);
  }
  main.append(sources);wrap.append(main);card.append(wrap);$("results").append(card);
