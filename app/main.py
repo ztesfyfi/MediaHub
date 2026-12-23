@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api.routes.imports import router as imports_router
+from app.api.routes.publish import router as publish_router
 from app.api.routes.sources import router as sources_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
@@ -50,6 +51,7 @@ app.include_router(sources_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(uc_shares_router, prefix="/api/v1")
+app.include_router(publish_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["系统"])
