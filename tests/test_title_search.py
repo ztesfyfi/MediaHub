@@ -101,7 +101,20 @@ def test_title_search_upload_verify_enable_and_merge(client):
     assert empty.status_code == 200
     assert empty.json()["provider_count"] == 0
 
-    for artifact_id in artifact_ids:
+    # A newer build replaces the active version for the same logical source/runtime.
+    replacement_id = _upload_python_provider(client, first, "流浪地球2", "a-1-new", "1.1.0")
+    replacement_verified = client.post(f"/api/v1/providers/{replacement_id}/verify", headers=ADMIN)
+    assert replacement_verified.status_code == 200, replacement_verified.text
+    assert client.patch(
+        f"/api/v1/providers/{artifact_ids[0]}", headers=ADMIN, json={"enabled": True}
+    ).status_code == 200
+    assert client.patch(
+        f"/api/v1/providers/{replacement_id}", headers=ADMIN, json={"enabled": True}
+    ).status_code == 200
+    old_version = client.get("/api/v1/providers", headers=ADMIN).json()
+    assert next(row for row in old_version if row["id"] == artifact_ids[0])["enabled"] is False
+
+    for artifact_id in artifact_ids[1:]:
         verified = client.post(f"/api/v1/providers/{artifact_id}/verify", headers=ADMIN)
         assert verified.status_code == 200, verified.text
         assert verified.json()["verified"] is True
