@@ -169,3 +169,12 @@ def test_provider_upload_rejects_invalid_python(client):
         files={"file": ("provider.py", b"def broken(:\n", "text/x-python")},
     )
     assert response.status_code == 422
+
+
+def test_homepage_opens_title_search(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "MediaHub 影视搜索" in response.text
+    system = client.get("/api/v1/system")
+    assert system.status_code == 200
+    assert system.json()["search"] == "/"
