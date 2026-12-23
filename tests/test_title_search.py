@@ -72,13 +72,13 @@ def _add_active_source(client, name: str, url: str) -> int:
     return source_id
 
 
-def _upload_python_provider(client, source_id: int, title: str, detail_id: str) -> int:
+def _upload_python_provider(client, source_id: int, title: str, detail_id: str, version: str = "1.0.0") -> int:
     response = client.post(
         f"/api/v1/providers/sources/{source_id}/artifacts/upload",
         headers=ADMIN,
         data={
             "runtime": "python",
-            "version": "1.0.0",
+            "version": version,
             "capabilities": "search",
             "timeout_seconds": "5",
         },
