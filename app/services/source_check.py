@@ -38,10 +38,7 @@ def record_check(db: Session, source: Source, result: dict) -> None:
         source.status = "quarantined"
         source.enabled = False
     elif source.quality_tier == "优选":
-        # 评分只决定进入优选池；不会自动发布到正式配置。
-        if source.status == "quarantined":
-            source.status = "candidate"
-            source.enabled = True
+        # 评分只决定进入优选池；恢复隔离状态在下方统一处理。
     source.source_metadata = {
         **(source.source_metadata or {}),
         "last_quality": {
