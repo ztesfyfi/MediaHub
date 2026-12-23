@@ -51,7 +51,7 @@ app.include_router(sources_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(uc_shares_router, prefix="/api/v1")
-app.include_router(publish_router, prefix="/api/v1")
+app.include_router(publish_router)
 
 
 @app.get("/", tags=["系统"])
