@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,7 +14,7 @@ from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
 from app.db import SessionLocal, init_db
-from app.services.tasks import process_logs
+from app.services.auto_probe import auto_probe_loop\nfrom app.services.tasks import process_logs, tasks
 
 STATIC_DIR = Path(__file__).parent / "static"
 
