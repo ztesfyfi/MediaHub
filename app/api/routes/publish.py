@@ -16,7 +16,7 @@ from app.db import get_db
 from app.models import PublishSnapshot, Source
 
 router = APIRouter(tags=["TVBox 发布"])
-admin = APIRouter(prefix="/publish", dependencies=[Depends(require_admin)])
+admin = APIRouter(prefix="/api/v1/publish", dependencies=[Depends(require_admin)])
 
 
 def _payload(db: Session) -> dict:
