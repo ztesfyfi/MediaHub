@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
+    publish_token: str = ""
     log_level: str = "INFO"
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None
