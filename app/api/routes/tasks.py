@@ -24,3 +24,16 @@ def get_task(task_id: str) -> dict:
 def recent_logs(limit: int = Query(default=200, ge=1, le=500)) -> dict:
     items = process_logs.snapshot(limit)
     return {"count": len(items), "items": items}
+
+
+@router.get("/scheduler")
+def scheduler_status() -> dict:
+    from app.core.config import settings
+
+    return {
+        "enabled": settings.auto_probe_enabled,
+        "interval_hours": settings.auto_probe_interval_hours,
+        "level": "L1",
+        "limit": settings.auto_probe_limit,
+        "next_run": "interval after service startup; scheduler waits one full interval",
+    }
