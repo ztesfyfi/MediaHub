@@ -164,7 +164,7 @@ async def search_titles(
     )
     provider_stats = []
     merged: dict[tuple[str, int | None, str], dict] = {}
-    for (artifact, source), outcome in zip(rows, outcomes, strict=True):
+    for (_, source), outcome in zip(rows, outcomes, strict=True):
         if isinstance(outcome, asyncio.CancelledError):
             raise outcome
         if isinstance(outcome, Exception):
