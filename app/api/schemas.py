@@ -88,3 +88,16 @@ class SourceBulkImportRequest(BaseModel):
     content: str = Field(min_length=1, max_length=512 * 1024)
     source_type: SourceType = "other"
     source_group: str | None = Field(default="批量导入", max_length=120)
+
+
+
+class SourceBulkActionRequest(BaseModel):
+    action: Literal["enable", "quarantine", "delete"]
+    ids: list[int] = Field(min_length=1, max_length=500)
+
+    @field_validator("ids")
+    @classmethod
+    def unique_ids(cls, value: list[int]) -> list[int]:
+        if len(set(value)) != len(value):
+            raise ValueError("来源 ID 不允许重复")
+        return value
