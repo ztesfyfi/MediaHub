@@ -18,7 +18,8 @@ from app.api.dependencies import require_admin
 from app.core.config import settings
 from app.db import get_db
 from app.models import ProviderArtifact, Source
-from app.services.provider_runtime import ProviderManifest, ProviderRuntimeError, run_provider
+from app.services.provider_runtime import PROTOCOL, ProviderManifest, ProviderRuntimeError, run_provider
+from app.services.search_aggregator import normalize_items
 
 router = APIRouter(
     prefix="/providers",
@@ -155,6 +156,8 @@ async def verify_artifact(artifact_id: int, db: Session = Depends(get_db)) -> di
     if row is None:
         raise HTTPException(status_code=404, detail="Provider 产物不存在")
     source = db.get(Source, row.source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="逻辑资源站不存在")
     plugin_dir = (
         Path(settings.providers_dir).resolve()
         / str(row.source_id) / row.runtime / row.version
@@ -167,6 +170,8 @@ async def verify_artifact(artifact_id: int, db: Session = Depends(get_db)) -> di
         timeout_seconds=row.timeout_seconds,
     )
     try:
+        if row.protocol != PROTOCOL:
+            raise ProviderRuntimeError("Provider 协议版本与当前 MediaHub 不兼容")
         if row.runtime == "jar" and not shutil.which("java"):
             raise ProviderRuntimeError("当前容器没有 Java Runtime，JAR 产物无法验证")
         entry = (plugin_dir / row.entry).resolve()
@@ -185,6 +190,9 @@ async def verify_artifact(artifact_id: int, db: Session = Depends(get_db)) -> di
             raise ProviderRuntimeError("协议验证失败：search 响应必须包含 items 数组")
         if len(data["items"]) > 200:
             raise ProviderRuntimeError("协议验证失败：单次响应最多 200 条")
+        normalized = normalize_items(data, source.id, source.name, row.runtime)
+        if data["items"] and not normalized:
+            raise ProviderRuntimeError("协议验证失败：结果条目必须包含 title 和 detail_id")
         row.verified = True
         row.verification_message = "JSONL 协议、request_id、search 响应结构和文件 SHA-256 验证通过。"
     except Exception as exc:
@@ -207,6 +215,14 @@ def update_artifact(
         raise HTTPException(status_code=404, detail="Provider 产物不存在")
     if payload.enabled and not row.verified:
         raise HTTPException(status_code=409, detail="未通过运行时验证的产物不能启用")
+    if payload.enabled:
+        siblings = db.scalars(select(ProviderArtifact).where(
+            ProviderArtifact.source_id == row.source_id,
+            ProviderArtifact.runtime == row.runtime,
+            ProviderArtifact.id != row.id,
+        )).all()
+        for sibling in siblings:
+            sibling.enabled = False
     row.enabled = payload.enabled
     db.commit()
     db.refresh(row)
