@@ -102,6 +102,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 - L1 失败会进入隔离/观察状态但保留复检资格；后续 L1 恢复后回到候选池，不会自动加入正式发布。L2 判定淘汰或重复的来源仍保持禁用。
 - 任务进度与日志写入 SQLite，最多保留 50 个任务、每个任务最多 300 条日志；重启时将未完成任务标记为中断。
 - `GET /api/v1/scheduler` 查看当前自动检测设置。
+- 来源列表支持 `status`、`quality_tier`、`min_score` / `max_score`、`last_check_status`、`checked_after` / `checked_before` 筛选。
+- `POST /api/v1/sources/bulk-action` 支持 `enable`、`quarantine`、`delete`，单次最多 500 个 ID。
+- 远程配置预览成功后可直接将配置 URL 加入候选来源池；不会自动启用或发布。
 
 ## TVBox 稳定发布（0.8.2）
 
