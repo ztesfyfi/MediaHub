@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db import get_db
 from app.models import ProviderArtifact, Source
-from app.services.provider_runtime import ProviderManifest, ProviderRuntimeError, run_provider
+from app.services.provider_runtime import PROTOCOL, ProviderManifest, ProviderRuntimeError, run_provider
 
 router = APIRouter(prefix="/detail", tags=["影片详情与剧集"])
 
@@ -73,6 +73,11 @@ async def get_detail(
     if row is None:
         raise HTTPException(status_code=404, detail="没有找到该运行时已启用的资源站")
     artifact, source = row
+    if artifact.protocol != PROTOCOL:
+        raise HTTPException(status_code=409, detail="Provider 协议版本与当前 MediaHub 不兼容")
+    detail_id = detail_id.strip()
+    if not detail_id:
+        raise HTTPException(status_code=422, detail="detail_id 不能为空")
     if "detail" not in (artifact.capabilities or []):
         raise HTTPException(status_code=409, detail="该 Provider 未声明 detail 能力")
 
