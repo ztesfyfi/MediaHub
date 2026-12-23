@@ -105,6 +105,8 @@ def test_title_search_upload_verify_enable_and_merge(client):
     replacement_id = _upload_python_provider(client, first, "流浪地球2", "a-1-new", "1.1.0")
     replacement_verified = client.post(f"/api/v1/providers/{replacement_id}/verify", headers=ADMIN)
     assert replacement_verified.status_code == 200, replacement_verified.text
+    old_verified = client.post(f"/api/v1/providers/{artifact_ids[0]}/verify", headers=ADMIN)
+    assert old_verified.status_code == 200, old_verified.text
     assert client.patch(
         f"/api/v1/providers/{artifact_ids[0]}", headers=ADMIN, json={"enabled": True}
     ).status_code == 200
@@ -138,7 +140,7 @@ def test_title_search_upload_verify_enable_and_merge(client):
     assert data["failed_count"] == 0
     assert data["result_count"] == 1
     assert len(data["results"][0]["sources"]) == 2
-    assert {item["detail_id"] for item in data["results"][0]["sources"]} == {"a-1", "b-2"}
+    assert {item["detail_id"] for item in data["results"][0]["sources"]} == {"a-1-new", "b-2"}
     assert data["results"][0]["sources"][0]["resource"]["access_code"] == "2468"
 
 
