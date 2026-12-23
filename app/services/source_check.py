@@ -37,11 +37,6 @@ def record_check(db: Session, source: Source, result: dict) -> None:
     if source.quality_tier == "淘汰":
         source.status = "quarantined"
         source.enabled = False
-    elif source.quality_tier == "优选":
-        # 评分只决定进入优选池；不会自动发布到正式配置。
-        if source.status == "quarantined":
-            source.status = "candidate"
-            source.enabled = True
     source.source_metadata = {
         **(source.source_metadata or {}),
         "last_quality": {
@@ -55,10 +50,27 @@ def record_check(db: Session, source: Source, result: dict) -> None:
     source.last_checked_at = utc_now()
     source.last_check_level = result["level"]
     source.last_check_status = result["status"]
-    # 可达即回到候选池；不可达则隔离，便于人工复核。不自动启用为 active。
-    if result["status"] == "ok" and source.status == "quarantined":
-        source.status = "candidate"
-        source.enabled = True
-    elif result["status"] == "fail" and source.status == "active":
+    # L1 失败先隔离但保留自动复检资格；L2 判定淘汰/重复则保持禁用。
+    # 恢复可达后回到候选池，不自动提升为 active，正式发布仍需人工确认。
+    if result["status"] == "fail" and source.quality_tier not in {"淘汰", "重复"}:
+        if source.status != "quarantined":
+            source.source_metadata = {
+                **(source.source_metadata or {}),
+                "quarantined_from": source.status,
+            }
         source.status = "quarantined"
+        source.enabled = True
+    elif (
+        result["status"] == "ok"
+        and source.status == "quarantined"
+        and source.quality_tier not in {"淘汰", "重复"}
+    ):
+        metadata = dict(source.source_metadata or {})
+        previous_status = metadata.pop("quarantined_from", None)
+        source.source_metadata = metadata
+        if previous_status == "active" and source.quality_tier == "优选" and (source.quality_score or 0) >= 80:
+            source.status = "active"
+        else:
+            source.status = "candidate"
+        source.enabled = True
     db.commit()

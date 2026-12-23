@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -109,3 +109,53 @@ class MediaResource(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+class CloudDriveShare(Base):
+    """User-curated UC share inventory; account credentials are never stored."""
+    __tablename__ = "cloud_drive_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    provider_code: Mapped[str] = mapped_column(String(16), nullable=False, default="uc", index=True)
+    share_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    share_id: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True, index=True)
+    file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quality_label: Mapped[str] = mapped_column(String(24), nullable=False, default="未知", index=True)
+    quality_evidence: Mapped[str] = mapped_column(String(32), nullable=False, default="unverified", index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="candidate", index=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class PublishSnapshot(Base):
+    """Immutable TVBox subscription snapshots; rollback creates a new snapshot."""
+    __tablename__ = "publish_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, unique=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    source_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class TaskExecution(Base):
+    """Durable task state and bounded progress log for single-instance NAS use."""
+    __tablename__ = "task_executions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    processed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    success: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    message: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[float] = mapped_column(Float, nullable=False)
+    started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
+    logs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)

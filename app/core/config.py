@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,10 +13,14 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MediaHub"
-    version: str = "0.8.0"
+    version: str = "0.8.2"
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
     admin_token: str = ""
+    publish_token: str = ""
+    auto_probe_enabled: bool = True
+    auto_probe_interval_hours: int = Field(default=12, ge=1, le=168)
+    auto_probe_limit: int = Field(default=200, ge=1, le=5000)
     log_level: str = "INFO"
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None

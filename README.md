@@ -2,7 +2,7 @@
 
 MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布中心。项目目标不是简单拼接 TVBox JSON，而是把公开影视接口、TVBox 配置和用户提供的网盘分享整理成可管理、可追踪、可分级的统一资源目录，再为兼容客户端生成稳定入口。
 
-> 当前版本：0.8.0 · 来源管理、可用性检测、远程配置预览、批量处理进度与日志已实现。网盘解析、作品匹配、播放调度、统一影视 API 和完整用户权限仍在后续阶段开发中。
+> 当前版本：0.8.2 · 在 0.8.0 的来源管理、可用性检测、远程配置预览、后台任务进度与日志基础上，新增 UC 网盘分享资源目录（导入、去重、筛选、元数据维护）。UC 账号接入和真实播放尚未实现。
 
 ## 当前已实现
 
@@ -94,7 +94,47 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 2026-12-14 10:30:03 INFO [mediahub.task] [probe-all 3f2a1b] 完成：成功 2 / 失败 0
 ```
 
-> 说明：0.8.0 起移除了本地 ZIP 配置包上传与在线托管；来源统一通过 URL 或批量清单导入。任务状态保存在内存中，仅用于展示当前处理进度，进程重启后清空。
+> 说明：0.8.0 起移除了本地 ZIP 配置包上传与在线托管；来源统一通过 URL 或批量清单导入。任务状态与最近 300 条任务日志保存在 SQLite（最多保留 50 个任务）；重启后可查看历史结果，重启时仍在运行的任务会标记为中断失败。自动 L1 检测默认每 12 小时运行一次，可通过环境变量关闭或调整间隔。
+
+## 自动检测与任务持久化（0.8.2）
+
+- 默认每 12 小时执行一次 L1 轻量连通性检测；通过 `MEDIAHUB_AUTO_PROBE_ENABLED`、`MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS`、`MEDIAHUB_AUTO_PROBE_LIMIT` 配置。
+- L1 失败会进入隔离/观察状态但保留复检资格；后续 L1 恢复后回到候选池，不会自动加入正式发布。L2 判定淘汰或重复的来源仍保持禁用。
+- 任务进度与日志写入 SQLite，最多保留 50 个任务、每个任务最多 300 条日志；重启时将未完成任务标记为中断。
+- `GET /api/v1/scheduler` 查看当前自动检测设置。
+- 来源列表支持 `status`、`quality_tier`、`min_score` / `max_score`、`last_check_status`、`checked_after` / `checked_before` 筛选。
+- `POST /api/v1/sources/bulk-action` 支持 `enable`、`quarantine`、`delete`，单次最多 500 个 ID。
+- 远程配置预览成功后可直接将配置 URL 加入候选来源池；不会自动启用或发布。
+
+## TVBox 稳定发布（0.8.2）
+
+管理员生成快照：
+`POST /api/v1/publish/snapshot`（需 `X-Admin-Token`）。
+
+只发布同时满足以下条件的来源：已启用、状态为 `active`、质量层级为“优选”、评分不低于 80。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
+
+- `GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`：TVBox 订阅固定地址，公开读取最新快照。
+- `GET /api/v1/publish/snapshots`：查看历史快照（管理员）。
+- `POST /api/v1/publish/rollback/{snapshot_id}`：从历史快照创建一个新的回滚版本（管理员）。
+
+首次使用需设置 `MEDIAHUB_PUBLISH_TOKEN`，并在后台生成第一版快照。未设置 token 或尚无快照时，订阅地址返回 404。响应包含 ETag 和发布版本头。回滚不会改写历史快照，而是新增版本。
+
+## UC 网盘分享资源库（0.8.1）
+
+管理后台“UC 网盘分享资源库”支持批量登记分享链接，支持每行一个 URL、名称,URL 或 名称|URL。系统会规范化分享链接、去除 query/fragment（避免把分享口令和跟踪参数存入数据库），并识别重复记录。
+
+- 支持按名称、文件名、分享 ID 搜索；按清晰度、证据等级筛选。
+- 可人工维护文件名、文件大小、清晰度、证据等级、资源状态和备注。
+- 4K 证据分为未验证、文件名线索、元数据确认、播放验证。导入时即使标题包含“4K”，仍保持未验证。
+- 删除操作只删除 MediaHub 中的分享记录，不会删除 UC 网盘文件。
+- 当前只管理分享目录，不会自动登录 UC 账号、读取个人网盘目录或解析私有播放接口。分享链接本身不等于 TVBox 可播放地址；真实播放需官方或明确授权的 API 能力。
+
+核心 API（均需 X-Admin-Token）：
+- POST /api/v1/uc/shares/import-text：批量导入，最多 500 行。
+- GET /api/v1/uc/shares：列表、搜索和筛选（q、quality、evidence、status）。
+- GET /api/v1/uc/shares/summary：资源数量与已验证 4K 统计。
+- PATCH /api/v1/uc/shares/{id}：更新元数据。
+- DELETE /api/v1/uc/shares/{id}：删除资源库记录。
 
 ## 飞牛 NAS Compose 直接部署
 
@@ -184,6 +224,11 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - `POST /api/v1/sources/probe-all?level=L1|L2`：提交批量检测后台任务（返回 `task_id`）
 - `POST /api/v1/imports/preview`：本地配置内容预览
 - `POST /api/v1/imports/remote-preview`：远程配置读取与预览
+- `POST /api/v1/uc/shares/import-text`：批量导入 UC 分享（最多 500 行）
+- `GET /api/v1/uc/shares`：UC 分享列表/搜索/筛选
+- `GET /api/v1/uc/shares/summary`：UC 分享资源统计
+- `PATCH /api/v1/uc/shares/{id}`：更新 UC 分享元数据
+- `DELETE /api/v1/uc/shares/{id}`：删除 UC 分享目录记录
 - `GET /api/v1/tasks`：处理任务列表
 - `GET /api/v1/tasks/{task_id}`：任务进度与逐条处理日志
 - `GET /api/v1/logs?limit=200`：近期服务端处理日志

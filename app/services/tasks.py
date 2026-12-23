@@ -1,9 +1,4 @@
-"""进程内后台任务注册表与处理日志缓冲。
-
-MediaHub 面向单实例 NAS 部署，长耗时操作（如批量检测）用进程内任务跟踪即可，
-不必引入外部队列。任务进度和日志同时写入日志系统，因此既能在管理页实时查看，
-也能通过 `docker logs` 追踪处理过程。
-"""
+"""SQLite-backed task registry and bounded process log."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +11,6 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable
 
 logger = logging.getLogger("mediahub.task")
-
 MAX_TASKS = 50
 MAX_TASK_LOGS = 300
 MAX_PROCESS_LOGS = 300
@@ -24,15 +18,13 @@ MAX_PROCESS_LOGS = 300
 
 @dataclass
 class TaskRecord:
-    """一次后台处理的进度快照。"""
-
     id: str
     kind: str
     total: int
     processed: int = 0
     success: int = 0
     failed: int = 0
-    status: str = "pending"  # pending | running | done | failed
+    status: str = "pending"
     message: str = ""
     created_at: float = field(default_factory=time.time)
     started_at: float | None = None
@@ -41,36 +33,103 @@ class TaskRecord:
 
     @property
     def progress(self) -> float:
-        if not self.total:
-            return 0.0
-        return round(self.processed / self.total * 100, 1)
+        return round(self.processed / self.total * 100, 1) if self.total else 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "id": self.id,
-            "kind": self.kind,
-            "status": self.status,
-            "total": self.total,
-            "processed": self.processed,
-            "success": self.success,
-            "failed": self.failed,
-            "progress": self.progress,
-            "message": self.message,
-            "created_at": self.created_at,
-            "started_at": self.started_at,
-            "finished_at": self.finished_at,
-            "logs": list(self.logs),
+            "id": self.id, "kind": self.kind, "status": self.status,
+            "total": self.total, "processed": self.processed,
+            "success": self.success, "failed": self.failed,
+            "progress": self.progress, "message": self.message,
+            "created_at": self.created_at, "started_at": self.started_at,
+            "finished_at": self.finished_at, "logs": list(self.logs),
         }
 
 
 class TaskManager:
-    """线程安全的内存任务表，保留最近 MAX_TASKS 个任务。"""
+    """Thread-safe in-memory cache backed by SQLite; no external queue."""
 
     def __init__(self) -> None:
         self._tasks: dict[str, TaskRecord] = {}
         self._order: deque[str] = deque()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._running: set[asyncio.Task] = set()
+
+    def _persist(self, task: TaskRecord) -> None:
+        # Import lazily to avoid a module cycle during SQLAlchemy model loading.
+        try:
+            from app.db import SessionLocal
+            from app.models import TaskExecution
+
+            with SessionLocal() as db:
+                row = db.get(TaskExecution, task.id)
+                if row is None:
+                    row = TaskExecution(id=task.id, kind=task.kind, status=task.status,
+                                        created_at=task.created_at)
+                    db.add(row)
+                row.kind = task.kind
+                row.status = task.status
+                row.total = task.total
+                row.processed = task.processed
+                row.success = task.success
+                row.failed = task.failed
+                row.message = task.message
+                row.started_at = task.started_at
+                row.finished_at = task.finished_at
+                row.logs = list(task.logs)
+                db.commit()
+        except Exception:  # noqa: BLE001 - task execution must continue if persistence is temporarily unavailable
+            logger.exception("任务状态写入 SQLite 失败：%s", task.id)
+
+    def restore(self) -> None:
+        from sqlalchemy import select
+        from app.db import SessionLocal
+        from app.models import TaskExecution
+
+        with SessionLocal() as db:
+            rows = db.scalars(
+                select(TaskExecution).order_by(TaskExecution.created_at.desc()).limit(MAX_TASKS)
+            ).all()
+            snapshots = [
+                {
+                    "id": row.id, "kind": row.kind, "total": row.total,
+                    "processed": row.processed, "success": row.success, "failed": row.failed,
+                    "status": row.status, "message": row.message, "created_at": row.created_at,
+                    "started_at": row.started_at, "finished_at": row.finished_at,
+                    "logs": list(row.logs or []),
+                }
+                for row in rows
+            ]
+
+        restored = []
+        for data in reversed(snapshots):
+            task = TaskRecord(
+                id=data["id"], kind=data["kind"], total=data["total"],
+                processed=data["processed"], success=data["success"], failed=data["failed"],
+                status=data["status"], message=data["message"], created_at=data["created_at"],
+                started_at=data["started_at"], finished_at=data["finished_at"],
+                logs=deque(data["logs"], maxlen=MAX_TASK_LOGS),
+            )
+            if task.status in {"pending", "running"}:
+                task.status = "failed"
+                task.finished_at = time.time()
+                task.message = "服务重启，任务未完成；可重新执行"
+                task.logs.append(time.strftime("%H:%M:%S") + " 服务重启，任务中断")
+                self._persist(task)
+            restored.append(task)
+        with self._lock:
+            self._tasks = {task.id: task for task in restored}
+            self._order = deque(task.id for task in restored)
+
+    def _trim_persisted(self) -> None:
+        from sqlalchemy import delete, select
+        from app.db import SessionLocal
+        from app.models import TaskExecution
+
+        keep_ids = select(TaskExecution.id).order_by(TaskExecution.created_at.desc()).limit(MAX_TASKS)
+        with SessionLocal() as db:
+            db.execute(delete(TaskExecution).where(TaskExecution.id.not_in(keep_ids)))
+            db.commit()
 
     def create(self, kind: str, total: int = 0) -> TaskRecord:
         with self._lock:
@@ -80,6 +139,8 @@ class TaskManager:
             while len(self._order) > MAX_TASKS:
                 oldest = self._order.popleft()
                 self._tasks.pop(oldest, None)
+            self._persist(task)
+            self._trim_persisted()
             return task
 
     def get(self, task_id: str) -> TaskRecord | None:
@@ -93,12 +154,13 @@ class TaskManager:
     def start(self, task: TaskRecord) -> None:
         task.status = "running"
         task.started_at = time.time()
+        self._persist(task)
 
     def log(self, task: TaskRecord, message: str) -> None:
-        """记录一条处理日志：同时进入任务时间线与全局日志。"""
         line = f"{time.strftime('%H:%M:%S')} {message}"
         with self._lock:
             task.logs.append(line)
+            self._persist(task)
         logger.info("[%s %s] %s", task.kind, task.id[:8], message)
 
     def finish(self, task: TaskRecord, status: str = "done", message: str = "") -> None:
@@ -106,18 +168,16 @@ class TaskManager:
         task.finished_at = time.time()
         if message:
             task.message = message
+        self._persist(task)
         logger.info("[%s %s] %s", task.kind, task.id[:8], message or status)
 
     def spawn(self, coro: Awaitable[None]) -> None:
-        """在事件循环中启动后台协程，并持有强引用避免被回收。"""
         job = asyncio.create_task(coro)
         self._running.add(job)
         job.add_done_callback(self._running.discard)
 
 
 class RingBufferHandler(logging.Handler):
-    """把最近的处理日志保存在内存环形缓冲中，供管理页查询。"""
-
     def __init__(self, capacity: int = MAX_PROCESS_LOGS) -> None:
         super().__init__()
         self._buffer: deque[str] = deque(maxlen=capacity)
@@ -126,7 +186,7 @@ class RingBufferHandler(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         try:
             line = self.format(record)
-        except Exception:  # noqa: BLE001 - 日志格式化失败不能影响主流程
+        except Exception:  # noqa: BLE001
             return
         with self._lock:
             self._buffer.append(line)

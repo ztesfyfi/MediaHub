@@ -49,6 +49,10 @@ def score_source(result: dict[str, Any]) -> tuple[int, str]:
         tier = "优选"
     elif score >= 60:
         tier = "观察"
+    elif result.get("status") == "fail" and result.get("level") == "L1":
+        # L1 is a lightweight reachability check; a transient outage is observed,
+        # not permanently rejected. A later scheduled L1 can recover the source.
+        tier = "观察"
     elif result.get("status") == "fail" or score < 35:
         tier = "淘汰"
     else:

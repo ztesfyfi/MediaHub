@@ -41,3 +41,20 @@ def test_logs_endpoint_returns_recent_lines():
     body = response.json()
     assert body["count"] >= 1
     assert any("处理进度测试" in line for line in body["items"])
+
+
+def test_scheduler_settings_endpoint_exposes_interval():
+    settings.admin_token = "test-token"
+    settings.auto_probe_enabled = True
+    settings.auto_probe_interval_hours = 12
+    settings.auto_probe_limit = 200
+    client = TestClient(app)
+    response = client.get("/api/v1/scheduler", headers=H)
+    assert response.status_code == 200
+    assert response.json() == {
+        "enabled": True,
+        "interval_hours": 12,
+        "level": "L1",
+        "limit": 200,
+        "next_run": "interval after service startup; scheduler waits one full interval",
+    }
