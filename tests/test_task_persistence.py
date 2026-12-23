@@ -3,6 +3,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import db as db_module
 from app.db import Base
+from app.models import TaskExecution  # noqa: F401 - register ORM table before create_all
 from app.services.tasks import TaskManager
 
 
