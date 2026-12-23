@@ -100,7 +100,7 @@ def normalize_items(data: Any, source_id: int, source_name: str, runtime: str) -
 
 
 def _merge_key(item: dict) -> tuple[str, int | None, str]:
-    title = re.sub(r"[\\W_]+", "", item["title"].casefold())
+    title = re.sub(r"[\W_]+", "", item["title"].casefold())
     return title, item.get("year"), item.get("media_type", "unknown").casefold()
 
 
