@@ -381,6 +381,33 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       }
       const warning = document.createElement("p"); warning.className = "muted";
       warning.textContent = preview.message; output.appendChild(warning);
+      const addButton = document.createElement("button");
+      addButton.type = "button"; addButton.textContent = "将此配置加入候选来源池";
+      addButton.style.width = "auto"; addButton.style.marginTop = "8px";
+      addButton.addEventListener("click", async () => {
+        addButton.disabled = true; addButton.textContent = "正在加入…";
+        try {
+          const finalUrl = result.fetch.final_url;
+          const host = new URL(finalUrl).hostname;
+          await api("/api/v1/sources", {
+            method:"POST",
+            body:JSON.stringify({
+              name:"远程配置 · " + host,
+              source_type:"tvbox_config",
+              url:finalUrl,
+              source_group:"远程预览"
+            })
+          });
+          addButton.textContent = "已加入候选池";
+          $("probeResult").textContent = "远程配置已加入候选来源池，尚未自动启用或发布。";
+          loadSources();
+        } catch (error) {
+          addButton.disabled = false;
+          addButton.textContent = "将此配置加入候选来源池";
+          warning.textContent = "加入失败：" + error.message;
+        }
+      });
+      output.appendChild(addButton);
     } catch (error) {
       output.textContent = "远程读取失败：" + error.message;
     }
