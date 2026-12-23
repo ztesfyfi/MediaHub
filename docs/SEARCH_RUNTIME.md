@@ -141,6 +141,6 @@ MediaHub 采用“片名搜索 -> 多站点聚合 -> 资源详情 -> 授权检�
 - 结果暂不持久化；本阶段只完成搜索链路与前端展示，不宣称完成 detail/episode/resolve 或网盘账号授权播放。
 
 ### 运行时与 NAS
-- Docker 镜像安装 OpenJDK 17 headless，以支持 JAR Provider；Python Provider 使用容器 Python 3.12。
+- Docker 镜像安装 OpenJDK 21 headless，以支持 JAR Provider；Python Provider 使用容器 Python 3.12。
 - Java 子进程设置 `-Xms16m -Xmx128m -XX:+UseSerialGC`，降低 NAS 内存占用。
 - 上传的 Provider 是管理员主动安装的可执行代码；JSONL 协议校验不等于 OS 沙箱，仍应只安装可信插件。
