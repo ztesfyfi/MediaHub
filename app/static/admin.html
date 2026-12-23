@@ -127,11 +127,14 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     </div>
     <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button></div>
     <div id="probeResult" class="muted" style="margin-top:8px"></div>
+    <div id="schedulerStatus" class="muted" style="margin-top:6px">正在读取自动检测设置…</div>
     <div id="taskProgress" class="progress" style="display:none" aria-live="polite">
       <div class="bar"><i id="taskProgressBar"></i></div>
       <div class="meta" id="taskStatus"></div>
       <pre id="taskLog" class="tasklog"></pre>
     </div>
+    <div class="toolbar" style="margin-top:8px"><button id="taskHistoryRefresh" class="secondary" type="button">刷新任务历史</button></div>
+    <div id="taskHistory" class="muted" style="margin-top:8px"></div>
     <div id="qualitySummary" class="summary" aria-live="polite"></div>
     <div id="sourceList" class="empty">正在加载……</div>
   </section>
@@ -170,6 +173,8 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     setNotice("管理员令牌已保存到当前会话。");
     loadSources();
     loadUCShareLibrary();
+    loadSchedulerStatus();
+    loadTaskHistory();
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
@@ -185,6 +190,44 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     log.textContent = (task.logs || []).join("\n");
     log.scrollTop = log.scrollHeight;
   }
+  async function loadSchedulerStatus() {
+    try {
+      const value = await api("/api/v1/scheduler");
+      $("schedulerStatus").textContent = value.enabled
+        ? "自动 L1 检测：已开启 · 每 " + value.interval_hours + " 小时 · 每轮最多 " + value.limit + " 个来源"
+        : "自动 L1 检测：已关闭";
+    } catch (error) {
+      $("schedulerStatus").textContent = "自动检测设置读取失败：" + error.message;
+    }
+  }
+  async function loadTaskHistory() {
+    const holder = $("taskHistory");
+    try {
+      const rows = await api("/api/v1/tasks");
+      if (!rows.length) { holder.textContent = "暂无历史任务"; return; }
+      holder.replaceChildren();
+      const table = document.createElement("table");
+      table.innerHTML = "<thead><tr><th>任务</th><th>状态</th><th>进度</th><th>结果</th><th>操作</th></tr></thead>";
+      const body = document.createElement("tbody");
+      for (const task of rows.slice(0, 20)) {
+        const tr = document.createElement("tr");
+        const kind = document.createElement("td"); kind.textContent = task.kind; tr.appendChild(kind);
+        const state = document.createElement("td");
+        state.textContent = ({pending:"等待中",running:"处理中",done:"已完成",failed:"中断/失败"})[task.status] || task.status;
+        tr.appendChild(state);
+        const progress = document.createElement("td"); progress.textContent = task.processed + "/" + task.total; tr.appendChild(progress);
+        const result = document.createElement("td"); result.textContent = task.message || ("成功 " + task.success + " / 失败 " + task.failed); tr.appendChild(result);
+        const action = document.createElement("td");
+        const view = document.createElement("button"); view.className = "secondary"; view.style.width = "auto"; view.textContent = "查看日志";
+        view.addEventListener("click", async () => {
+          try { renderTask(await api("/api/v1/tasks/" + task.id)); }
+          catch (error) { $("probeResult").textContent = "任务读取失败：" + error.message; }
+        });
+        action.appendChild(view); tr.appendChild(action); body.appendChild(tr);
+      }
+      table.appendChild(body); holder.appendChild(table);
+    } catch (error) { holder.textContent = "任务历史读取失败：" + error.message; }
+  }
   function pollTask(taskId) {
     if (pollTimer) clearInterval(pollTimer);
     const tick = async () => {
@@ -196,6 +239,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
           $("probeAllButton").disabled = false;
           $("probeResult").textContent = task.message || "处理完成";
           loadSources();
+          loadTaskHistory();
         }
       } catch (error) {
         clearInterval(pollTimer); pollTimer = null;
@@ -206,6 +250,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     tick();
     pollTimer = setInterval(tick, 900);
   }
+  $("taskHistoryRefresh").addEventListener("click", loadTaskHistory);
   $("probeAllButton").addEventListener("click", async () => {
     const button = $("probeAllButton");
     const output = $("probeResult");
@@ -557,7 +602,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("publishRefreshButton").addEventListener("click",loadPublishSnapshots);
 
 
-  if (getToken()) { loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); }
+  if (getToken()) { loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
