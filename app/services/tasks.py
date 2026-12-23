@@ -90,24 +90,46 @@ class TaskManager:
             rows = db.scalars(
                 select(TaskExecution).order_by(TaskExecution.created_at.desc()).limit(MAX_TASKS)
             ).all()
-            restored = []
-            for row in reversed(rows):
-                task = TaskRecord(
-                    id=row.id, kind=row.kind, total=row.total, processed=row.processed,
-                    success=row.success, failed=row.failed, status=row.status,
-                    message=row.message, created_at=row.created_at, started_at=row.started_at,
-                    finished_at=row.finished_at, logs=deque(row.logs or [], maxlen=MAX_TASK_LOGS),
-                )
-                if task.status in {"pending", "running"}:
-                    task.status = "failed"
-                    task.finished_at = time.time()
-                    task.message = "服务重启，任务未完成；可重新执行"
-                    task.logs.append(time.strftime("%H:%M:%S") + " 服务重启，任务中断")
-                    self._persist(task)
-                restored.append(task)
+            snapshots = [
+                {
+                    "id": row.id, "kind": row.kind, "total": row.total,
+                    "processed": row.processed, "success": row.success, "failed": row.failed,
+                    "status": row.status, "message": row.message, "created_at": row.created_at,
+                    "started_at": row.started_at, "finished_at": row.finished_at,
+                    "logs": list(row.logs or []),
+                }
+                for row in rows
+            ]
+
+        restored = []
+        for data in reversed(snapshots):
+            task = TaskRecord(
+                id=data["id"], kind=data["kind"], total=data["total"],
+                processed=data["processed"], success=data["success"], failed=data["failed"],
+                status=data["status"], message=data["message"], created_at=data["created_at"],
+                started_at=data["started_at"], finished_at=data["finished_at"],
+                logs=deque(data["logs"], maxlen=MAX_TASK_LOGS),
+            )
+            if task.status in {"pending", "running"}:
+                task.status = "failed"
+                task.finished_at = time.time()
+                task.message = "服务重启，任务未完成；可重新执行"
+                task.logs.append(time.strftime("%H:%M:%S") + " 服务重启，任务中断")
+                self._persist(task)
+            restored.append(task)
         with self._lock:
             self._tasks = {task.id: task for task in restored}
             self._order = deque(task.id for task in restored)
+
+    def _trim_persisted(self) -> None:
+        from sqlalchemy import delete, select
+        from app.db import SessionLocal
+        from app.models import TaskExecution
+
+        keep_ids = select(TaskExecution.id).order_by(TaskExecution.created_at.desc()).limit(MAX_TASKS)
+        with SessionLocal() as db:
+            db.execute(delete(TaskExecution).where(TaskExecution.id.not_in(keep_ids)))
+            db.commit()
 
     def create(self, kind: str, total: int = 0) -> TaskRecord:
         with self._lock:
@@ -118,6 +140,7 @@ class TaskManager:
                 oldest = self._order.popleft()
                 self._tasks.pop(oldest, None)
             self._persist(task)
+            self._trim_persisted()
             return task
 
     def get(self, task_id: str) -> TaskRecord | None:
