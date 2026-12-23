@@ -49,11 +49,15 @@ item = {{
         "quality": "4K"
     }}
 }}
+if request["action"] == "detail":
+    data = {{"title": item["title"], "episodes": [{{"name": "正片", "detail_id": "ep-1", "resource": item["resource"]}}]}}
+else:
+    data = {{"items": [item]}}
 print(json.dumps({{
     "protocol": "mediahub-provider-v1",
     "request_id": request["request_id"],
     "ok": True,
-    "data": {{"items": [item]}}
+    "data": data
 }}, ensure_ascii=False))
 '''
     return source.encode("utf-8")
