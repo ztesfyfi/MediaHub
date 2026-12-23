@@ -253,6 +253,20 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     tick();
     pollTimer = setInterval(tick, 900);
   }
+  $("bulkSourceApply").addEventListener("click", async () => {
+    const ids = Array.from(document.querySelectorAll("#sourceList input[data-source-select]:checked")).map(box => Number(box.dataset.sourceSelect));
+    if (!ids.length) { $("probeResult").textContent = "请先勾选要处理的来源。"; return; }
+    const action = $("bulkSourceAction").value;
+    const labels = {enable:"启用",quarantine:"隔离",delete:"删除"};
+    if (!window.confirm("确认批量" + labels[action] + " " + ids.length + " 个来源？")) return;
+    const button = $("bulkSourceApply"); button.disabled = true;
+    try {
+      const result = await api("/api/v1/sources/bulk-action", {method:"POST", body:JSON.stringify({action,ids})});
+      $("probeResult").textContent = "批量操作完成：" + labels[action] + " " + (result.updated + result.deleted) + " 个，缺失 " + result.missing_ids.length + " 个。";
+      loadSources();
+    } catch (error) { $("probeResult").textContent = "批量操作失败：" + error.message; }
+    finally { button.disabled = false; }
+  });
   $("taskHistoryRefresh").addEventListener("click", loadTaskHistory);
   $("probeAllButton").addEventListener("click", async () => {
     const button = $("probeAllButton");
