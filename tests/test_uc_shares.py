@@ -58,13 +58,13 @@ def test_list_update_summary_and_delete(client):
     sid = item["id"]
     updated = client.patch(f"/api/v1/uc/shares/{sid}", headers=H, json={
         "file_name": "示例影片.2160p.mkv",
-        "file_size_bytes": 20 * 1024**3,
+        "file_size_bytes": 20 * 1024**4,
         "quality_label": "4K",
         "quality_evidence": "metadata_verified",
         "status": "available",
     })
     assert updated.status_code == 200
-    assert updated.json()["file_size_bytes"] == 20 * 1024**3
+    assert updated.json()["file_size_bytes"] == 20 * 1024**4
     assert client.get("/api/v1/uc/shares?q=示例", headers=H).json()[0]["id"] == sid
     summary = client.get("/api/v1/uc/shares/summary", headers=H).json()
     assert summary["verified_4k"] == 1
@@ -78,12 +78,13 @@ def test_reject_non_uc_and_credential_urls(client):
             "https://example.com/s/Abcd1234\n"
             "https://drive.uc.cn/file/Abcd1234\n"
             "https://user:pass@drive.uc.cn/s/Abcd1234\n"
-            "https://drive.uc.cn:8443/s/Abcd1234"
+            "https://drive.uc.cn:8443/s/Abcd1234\n"
+            "https://[invalid/s/Abcd1234"
         )
     })
     assert response.status_code == 200
     assert response.json()["created"] == 0
-    assert response.json()["invalid_count"] == 4
+    assert response.json()["invalid_count"] == 5
 
 
 def test_requires_admin_token(client):
