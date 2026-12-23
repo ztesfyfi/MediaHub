@@ -74,6 +74,8 @@ def index() -> dict[str, str]:
         "version": settings.version,
         "status": settings.environment,
         "admin": "/admin",
+        "search": "/search",
+        "providers": "/providers",
         "api_docs": "/docs" if settings.docs_enabled else "disabled",
         "health": "/health/ready",
     }
