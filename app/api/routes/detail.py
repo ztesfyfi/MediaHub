@@ -1,6 +1,7 @@
 """Movie detail and episode lookup through the selected provider runtime."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 from typing import Literal
@@ -23,6 +24,23 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _safe_url(value) -> str | None:
+    from urllib.parse import urlsplit
+
+    if not isinstance(value, str) or len(value) > 2048:
+        return None
+    try:
+        parsed = urlsplit(value.strip())
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        if parsed.username or parsed.password:
+            return None
+        _ = parsed.port
+    except ValueError:
+        return None
+    return value.strip()
 
 
 def _text(value, limit: int = 500) -> str | None:
@@ -65,7 +83,7 @@ async def get_detail(
     entry = (plugin_dir / artifact.entry).resolve()
     if plugin_dir not in entry.parents or not entry.is_file():
         raise HTTPException(status_code=422, detail="Provider 文件不存在或路径越界")
-    if await __import__("asyncio").to_thread(_sha256, entry) != artifact.sha256:
+    if await asyncio.to_thread(_sha256, entry) != artifact.sha256:
         raise HTTPException(status_code=422, detail="Provider 文件 SHA-256 与登记值不一致")
 
     manifest = ProviderManifest(
@@ -97,9 +115,7 @@ async def get_detail(
             continue
         resource = raw.get("resource") if isinstance(raw.get("resource"), dict) else None
         if resource:
-            share_url = _text(resource.get("share_url"), 2048)
-            if share_url and not share_url.startswith(("https://", "http://")):
-                share_url = None
+            share_url = _safe_url(resource.get("share_url"))
             resource = {
                 "provider": _text(resource.get("provider"), 32),
                 "share_url": share_url,
@@ -117,8 +133,8 @@ async def get_detail(
         "source_name": source.name,
         "runtime": runtime,
         "title": _text(data.get("title"), 300),
-        "year": data.get("year") if isinstance(data.get("year"), int) else None,
-        "poster": _text(data.get("poster"), 2048),
+        "year": data.get("year") if isinstance(data.get("year"), int) and not isinstance(data.get("year"), bool) and 1800 <= data.get("year") <= 2200 else None,
+        "poster": _safe_url(data.get("poster")),
         "remarks": _text(data.get("remarks"), 200),
         "episodes": episodes,
     }
