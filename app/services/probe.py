@@ -84,7 +84,7 @@ def _searchable_site_candidates(sites: list[dict[str, Any]]) -> list[str]:
     for site in sites:
         if site.get("api_kind") != "url":
             continue
-        if int(site.get("type") or -1) not in (0, 1):
+        if site.get("type", -1) not in (0, 1):
             continue
         if site.get("searchable") is False:
             continue
