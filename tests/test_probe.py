@@ -50,17 +50,39 @@ def test_probe_records_failure(monkeypatch):
     assert result["http_status"] is None
 
 
-def test_probe_deep_includes_searchable(monkeypatch):
+def test_probe_deep_tvbox_sampling_detects_search(monkeypatch):
     config = {"sites": [{"key": "a", "name": "A", "type": 1, "api": "https://example.com/api"}]}
-    fake = {"status_code": 200, "content": json.dumps(config), "final_url": "https://example.com/api"}
+    search_result = {"list": [{"vod_id": "1", "vod_name": "测试影片"}]}
 
     async def fake_fetch(url):
-        return fake
+        if "wd=test" in url:
+            return {
+                "status_code": 200,
+                "content": json.dumps(search_result),
+                "final_url": url,
+            }
+        return {"status_code": 200, "content": json.dumps(config), "final_url": url}
 
     monkeypatch.setattr(probe_module, "fetch_remote_config", fake_fetch)
 
     import asyncio
-    result = asyncio.run(probe_module.probe_source("https://example.com/api", "L2"))
+    result = asyncio.run(probe_module.probe_source("https://example.com/tvbox.json", "L2"))
 
     assert result["level"] == "L2"
-    assert result["searchable"] is None  # TVBox config does not prove provider search works
+    assert result["searchable"] is True
+
+
+def test_probe_deep_spider_only_stays_unverified(monkeypatch):
+    config = {"sites": [{"key": "s", "name": "S", "type": 3, "api": "csp_Spider", "ext": "ext"}]}
+
+    async def fake_fetch(url):
+        return {"status_code": 200, "content": json.dumps(config), "final_url": url}
+
+    monkeypatch.setattr(probe_module, "fetch_remote_config", fake_fetch)
+
+    import asyncio
+    result = asyncio.run(probe_module.probe_source("https://example.com/tvbox.json", "L2"))
+
+    assert result["level"] == "L2"
+    # Spider 站点无法在不执行第三方代码的前提下抽样，搜索能力保持未验证。
+    assert result["searchable"] is None

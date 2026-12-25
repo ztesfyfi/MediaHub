@@ -19,6 +19,11 @@ router = APIRouter(tags=["TVBox 发布"])
 admin = APIRouter(prefix="/api/v1/publish", dependencies=[Depends(require_admin)])
 
 
+# TVBox 站点类型约定：0 = XML，1 = CMS JSON，3 = Spider/JAR。
+# 整份配置类来源（tvbox_config/other）不能作为单站点发布，予以跳过。
+_SITE_TYPE = {"cms_xml": 0, "cms_json": 1, "spider": 3, "javascript": 3}
+
+
 def _payload(db: Session) -> dict:
     sources = list(db.scalars(
         select(Source)
@@ -32,14 +37,17 @@ def _payload(db: Session) -> dict:
     ).all())
     sites = []
     for source in sources:
+        site_type = _SITE_TYPE.get(source.source_type)
+        if site_type is None:
+            continue
         sites.append({
             "key": f"mediahub-{source.id}",
             "name": source.name,
-            "type": 3 if source.source_type in {"spider", "javascript"} else 0,
+            "type": site_type,
             "api": source.url,
             "searchable": 1,
             "quickSearch": 1,
-            "filterable": 1,
+            "filterable": 0,
         })
     return {"sites": sites}
 

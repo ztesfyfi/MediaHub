@@ -50,6 +50,25 @@ def test_same_logical_registry_produces_separate_profiles():
     assert python["sources"][0]["entry"].endswith(".py")
 
 
+def test_newer_version_wins_by_semver_not_string_order():
+    from app.services.tvbox_profiles import version_key
+
+    assert version_key("1.10.0") > version_key("1.9.0")
+    assert version_key("2.0.0") > version_key("1.99.99")
+
+    sources = [
+        LogicalSource(
+            "site-a", "站点 A", True, 100,
+            (
+                RuntimeArtifact("jar", "provider.jar", "1.9.0", "sha-1", True, ("search",)),
+                RuntimeArtifact("jar", "provider.jar", "1.10.0", "sha-2", True, ("search",)),
+            ),
+        )
+    ]
+    profile = build_tvbox_profile(sources, "jar")
+    assert profile["sources"][0]["version"] == "1.10.0"
+
+
 def test_unknown_runtime_is_rejected():
     try:
         build_tvbox_profile(registry(), "node")

@@ -10,6 +10,21 @@ from app.services.tasks import tasks
 
 logger = logging.getLogger("mediahub.scheduler")
 
+# 生产环境启动后延迟首跑时间，避免与数据库初始化/恢复竞争。
+_STARTUP_DELAY_SECONDS = 30
+
+
+async def _run_once_if_idle() -> None:
+    if any(
+        task.kind == "auto-probe-L1" and task.status in {"pending", "running"}
+        for task in tasks.list()
+    ):
+        logger.warning("上一次自动 L1 检测尚未结束，本轮跳过以避免任务重叠")
+        return
+    task = tasks.create(kind="auto-probe-L1", total=0)
+    tasks.log(task, f"定时 L1 检测启动：间隔 {settings.auto_probe_interval_hours} 小时")
+    tasks.spawn(run_probe_all(task, "L1", settings.auto_probe_limit))
+
 
 async def auto_probe_loop() -> None:
     if not settings.auto_probe_enabled:
@@ -22,14 +37,11 @@ async def auto_probe_loop() -> None:
         settings.auto_probe_interval_hours,
         settings.auto_probe_limit,
     )
+    # 生产环境启动后尽快跑一次，避免服务频繁重启时长期无检测结果。
+    # 开发/测试环境保持纯周期运行，防止测试中触发真实网络请求。
+    if settings.is_production:
+        await asyncio.sleep(_STARTUP_DELAY_SECONDS)
+        await _run_once_if_idle()
     while True:
         await asyncio.sleep(interval)
-        if any(
-            task.kind == "auto-probe-L1" and task.status in {"pending", "running"}
-            for task in tasks.list()
-        ):
-            logger.warning("上一次自动 L1 检测尚未结束，本轮跳过以避免任务重叠")
-            continue
-        task = tasks.create(kind="auto-probe-L1", total=0)
-        tasks.log(task, f"定时 L1 检测启动：间隔 {settings.auto_probe_interval_hours} 小时")
-        tasks.spawn(run_probe_all(task, "L1", settings.auto_probe_limit))
+        await _run_once_if_idle()

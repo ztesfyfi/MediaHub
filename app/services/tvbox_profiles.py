@@ -8,10 +8,27 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Literal
 
 Runtime = Literal["jar", "python"]
+
+
+def version_key(version: str) -> tuple:
+    """Compare version strings numerically instead of lexicographically.
+
+    ``1.10.0`` must sort after ``1.9.0``, which a plain string comparison
+    would get wrong. Each numeric segment is compared as an integer.
+    """
+    parts = re.split(r"[._\-]+", version.strip())
+    key: list[tuple[int, Any]] = []
+    for part in parts:
+        if part.isdigit():
+            key.append((1, int(part)))
+        elif part:
+            key.append((0, part.lower()))
+    return tuple(key)
 
 
 @dataclass(frozen=True)
@@ -65,7 +82,7 @@ def build_tvbox_profile(
         ]
         if not compatible:
             continue
-        artifact = max(compatible, key=lambda item: item.version)
+        artifact = max(compatible, key=lambda item: version_key(item.version))
         if not artifact.entry or not artifact.sha256:
             continue
         entries.append({

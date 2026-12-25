@@ -60,6 +60,28 @@ def test_publish_requires_snapshot_and_secret(client):
     assert client.post("/api/v1/publish/snapshot").status_code == 401
 
 
+def test_publish_maps_site_type_and_skips_unsupported(client):
+    add_source("json-source")
+    add_source("spider-source")
+    add_source("xml-source")
+    add_source("config-source")
+
+    with db_module.SessionLocal() as db:
+        rows = list(db.query(Source).order_by(Source.id).all())
+        names = {row.name: row for row in rows}
+        names["spider-source"].source_type = "spider"
+        names["xml-source"].source_type = "cms_xml"
+        names["config-source"].source_type = "tvbox_config"
+        db.commit()
+
+    snapshot = client.post("/api/v1/publish/snapshot", headers=ADMIN).json()
+    sites = client.get("/p/stable-subscription-secret.json").json()["sites"]
+    by_name = {site["name"]: site["type"] for site in sites}
+
+    assert snapshot["source_count"] == 3
+    assert by_name == {"json-source": 1, "spider-source": 3, "xml-source": 0}
+
+
 def test_snapshot_rollback_creates_new_immutable_version(client):
     add_source("first")
     first = client.post("/api/v1/publish/snapshot", headers=ADMIN).json()

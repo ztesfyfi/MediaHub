@@ -8,7 +8,10 @@ the project's SSRF boundary (DNS pinning, per-hop redirect validation, port
 whitelist, size/time limits). This module deliberately adds no new outbound
 HTTP code so the boundary stays in one place.
 """
+import asyncio
+import json
 import time
+import xml.etree.ElementTree as ET
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -27,39 +30,97 @@ def _with_search_param(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
-async def _probe_search(final_url: str) -> bool | None:
-    """Return True when the endpoint returns a non-empty list for a search query."""
+def _has_records(value: Any, depth: int = 0) -> bool:
+    if depth > 5:
+        return False
+    if isinstance(value, list):
+        return bool(value) and any(isinstance(item, dict) for item in value[:50])
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if str(key).lower() in {"list", "vod", "items", "records", "result"}:
+                if isinstance(child, list) and child and any(isinstance(item, dict) for item in child[:50]):
+                    return True
+            if isinstance(child, (dict, list)) and _has_records(child, depth + 1):
+                return True
+    return False
+
+
+def _xml_has_items(content: str) -> bool:
+    """Return True when an XML search result contains at least one list item."""
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError:
+        return False
+    for node in root.iter():
+        if node.tag.lower() in {"video", "item", "ty"}:
+            return True
+    return False
+
+
+async def _probe_single_site_search(final_url: str) -> bool:
+    """Return True when a single site endpoint returns a non-empty result list."""
     try:
         fetched = await fetch_remote_config(_with_search_param(final_url))
     except (UnsafeSourceUrl, ValueError):
         return False
-    preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
-    # A TVBox config's sites array lists providers; it does not prove that any
-    # provider can search. Keep it unverified until per-site sampling exists.
-    if preview.get("detected_type") == "tvbox_config":
-        return None
-    content = fetched.get("content", "")
+    content = fetched.get("content", "").lstrip("\ufeff").strip()
+    if not content:
+        return False
+    if content.startswith("<?xml") or content.startswith("<rss") or content.startswith("<list"):
+        return _xml_has_items(content)
     try:
-        import json
-        document = json.loads(content.lstrip("\ufeff"))
+        document = json.loads(content)
     except (ValueError, TypeError):
         return False
+    return _has_records(document)
 
-    def has_records(value: Any, depth: int = 0) -> bool:
-        if depth > 5:
-            return False
-        if isinstance(value, list):
-            return bool(value) and any(isinstance(item, dict) for item in value[:50])
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if str(key).lower() in {"list", "vod", "items", "records", "result"}:
-                    if isinstance(child, list) and child and any(isinstance(item, dict) for item in child[:50]):
-                        return True
-                if isinstance(child, (dict, list)) and has_records(child, depth + 1):
-                    return True
-        return False
 
-    return has_records(document)
+_TVBOX_SAMPLE_LIMIT = 5
+
+
+def _searchable_site_candidates(sites: list[dict[str, Any]]) -> list[str]:
+    """Collect direct-URL CMS sites (type 0/1) that claim search support."""
+    candidates: list[str] = []
+    for site in sites:
+        if site.get("api_kind") != "url":
+            continue
+        if int(site.get("type") or -1) not in (0, 1):
+            continue
+        if site.get("searchable") is False:
+            continue
+        api = site.get("api")
+        if api:
+            candidates.append(api)
+    return candidates
+
+
+async def _probe_tvbox_search(sites: list[dict[str, Any]]) -> bool | None:
+    """Sample up to a few direct-URL CMS sites to prove search actually works.
+
+    Spider/JAR sites and plugin-id entries cannot be probed without executing
+    third-party code, so they are excluded. Returns None when nothing can be
+    sampled (search stays unverified), True when any sampled site returns
+    results, and False when every sampled site fails.
+    """
+    candidates = _searchable_site_candidates(sites)
+    if not candidates:
+        return None
+    outcomes = await asyncio.gather(
+        *(_probe_single_site_search(api) for api in candidates[:_TVBOX_SAMPLE_LIMIT]),
+        return_exceptions=True,
+    )
+    return any(outcome is True for outcome in outcomes)
+
+
+async def _probe_search(final_url: str, sites: list[dict[str, Any]] | None = None) -> bool | None:
+    """Return True when the source can answer a search query.
+
+    A TVBox config only lists providers; it does not prove search. For such
+    configs we sample the first few direct-URL CMS sites instead.
+    """
+    if sites:
+        return await _probe_tvbox_search(sites)
+    return await _probe_single_site_search(final_url)
 
 
 async def probe_source(url: str, level: str = LEVEL_BASIC) -> dict[str, Any]:
@@ -106,5 +167,7 @@ async def probe_source(url: str, level: str = LEVEL_BASIC) -> dict[str, Any]:
         result["message"] = "可访问且配置格式有效"
 
     if level == LEVEL_DEEP:
-        result["searchable"] = await _probe_search(fetched.get("final_url", url))
+        result["searchable"] = await _probe_search(
+            fetched.get("final_url", url), preview.get("sites")
+        )
     return result
