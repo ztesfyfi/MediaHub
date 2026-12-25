@@ -7,8 +7,11 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 
+from app.api.routes.detail import router as detail_router
 from app.api.routes.imports import router as imports_router
 from app.api.routes.publish import router as publish_router
+from app.api.routes.providers import router as providers_router
+from app.api.routes.search import router as search_router
 from app.api.routes.sources import router as sources_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
@@ -61,18 +64,39 @@ app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
 app.include_router(uc_shares_router, prefix="/api/v1")
 app.include_router(publish_router)
+app.include_router(providers_router, prefix="/api/v1")
+app.include_router(search_router, prefix="/api/v1")
+app.include_router(detail_router, prefix="/api/v1")
 
 
-@app.get("/", tags=["系统"])
-def index() -> dict[str, str]:
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    """The product homepage is the title-search experience."""
+    return FileResponse(STATIC_DIR / "search.html")
+
+
+@app.get("/api/v1/system", tags=["系统"])
+def system_info() -> dict[str, str]:
     return {
         "name": settings.app_name,
         "version": settings.version,
         "status": settings.environment,
         "admin": "/admin",
+        "search": "/",
+        "providers": "/providers",
         "api_docs": "/docs" if settings.docs_enabled else "disabled",
         "health": "/health/ready",
     }
+
+
+@app.get("/search", include_in_schema=False)
+def search_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "search.html")
+
+
+@app.get("/providers", include_in_schema=False)
+def providers_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "providers.html")
 
 
 @app.get("/admin", include_in_schema=False)

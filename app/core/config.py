@@ -13,9 +13,10 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MediaHub"
-    version: str = "0.8.2"
+    version: str = "0.9.0"
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
+    providers_dir: str = "/data/providers"
     admin_token: str = ""
     publish_token: str = ""
     auto_probe_enabled: bool = True

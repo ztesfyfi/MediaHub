@@ -106,6 +106,9 @@ async def run_provider(
         "LANG": "C.UTF-8",
         "MEDIAHUB_PROVIDER_PROTOCOL": PROTOCOL,
     }
+    if manifest.runtime == "jar":
+        # Keep short-lived Java spiders within a predictable NAS memory budget.
+        env["JAVA_TOOL_OPTIONS"] = "-Xms16m -Xmx128m -XX:+UseSerialGC"
     try:
         process = await asyncio.create_subprocess_exec(
             *command,

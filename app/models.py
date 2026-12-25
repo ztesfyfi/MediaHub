@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, ClassVar
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Float, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -159,3 +159,34 @@ class TaskExecution(Base):
     started_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     finished_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     logs: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+
+class ProviderArtifact(Base):
+    """One verified runtime build for a logical search provider."""
+
+    __tablename__ = "provider_artifacts"
+    __table_args__ = (
+        UniqueConstraint(
+            "source_id", "runtime", "version",
+            name="uq_provider_artifact_source_runtime_version",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    runtime: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(40), nullable=False)
+    entry: Mapped[str] = mapped_column(String(120), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    capabilities: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    timeout_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=12.0)
+    protocol: Mapped[str] = mapped_column(String(40), nullable=False, default="mediahub-provider-v1")
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    verification_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )
