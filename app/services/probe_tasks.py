@@ -37,7 +37,7 @@ async def run_probe_all(task: TaskRecord, level: str, limit: int) -> None:
             return
 
         for index, source in enumerate(sources, 1):
-            result = await probe_source(source.url, level=level)
+            result = await probe_source(source.url, level=level, source_id=source.id)
             with db_module.SessionLocal() as db:
                 fresh = db.get(Source, source.id)
                 if fresh is not None:
