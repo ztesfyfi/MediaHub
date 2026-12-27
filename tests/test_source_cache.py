@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker\nfrom types import SimpleNamespace
+from sqlalchemy.orm import sessionmaker
+from types import SimpleNamespace
 
 from app.db import Base
 from app.models import Source, SourceCache
