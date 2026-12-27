@@ -294,7 +294,22 @@ def disable_source(source_id: int, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{source_id}/cache")\ndef get_source_cache(source_id: int) -> Response:\n    from app.services.source_cache import read_source_cache\n    content = read_source_cache(source_id)\n    if content is None:\n        raise HTTPException(status_code=404, detail="该来源没有可用的本地缓存")\n    return Response(content=content, media_type="text/plain; charset=utf-8")\n\n\n@router.get("/cache/summary")\ndef cache_summary() -> dict:\n    from app.services.source_cache import source_cache_summary\n    return source_cache_summary()\n\n\n@router.get("/quality/summary")
+@router.get("/{source_id}/cache")
+def get_source_cache(source_id: int) -> Response:
+    from app.services.source_cache import read_source_cache
+    content = read_source_cache(source_id)
+    if content is None:
+        raise HTTPException(status_code=404, detail="该来源没有可用的本地缓存")
+    return Response(content=content, media_type="text/plain; charset=utf-8")
+
+
+@router.get("/cache/summary")
+def cache_summary() -> dict:
+    from app.services.source_cache import source_cache_summary
+    return source_cache_summary()
+
+
+@router.get("/quality/summary")
 def quality_summary(db: Session = Depends(get_db)) -> dict:
     from sqlalchemy import func
     rows = db.execute(select(Source.quality_tier, func.count(Source.id)).group_by(Source.quality_tier)).all()
