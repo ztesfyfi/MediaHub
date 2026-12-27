@@ -4,16 +4,17 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_admin
 from app.core.config import settings
 from app.db import get_db
-from app.models import PublishSnapshot, SiteEndpoint
+from app.models import ProviderArtifact, PublishSnapshot, SiteEndpoint, Source
 
 router = APIRouter(tags=["TVBox 发布"])
 admin = APIRouter(prefix="/api/v1/publish", dependencies=[Depends(require_admin)])
@@ -108,6 +109,90 @@ def rollback_publish_snapshot(snapshot_id: int, db: Session = Depends(get_db)) -
         "source_count": snapshot.source_count,
         "rolled_back_from": previous.version,
     }
+
+
+@router.get("/p/{token}/{runtime}.json", include_in_schema=False)
+def public_runtime_profile(
+    token: str,
+    runtime: str,
+    db: Session = Depends(get_db),
+) -> JSONResponse:
+    """Publish a runtime-specific provider manifest without cross-runtime fallback."""
+    expected = settings.publish_token
+    if not expected or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=404, detail="订阅不存在")
+    if runtime not in {"jar", "python"}:
+        raise HTTPException(status_code=404, detail="运行时配置不存在")
+    rows = db.execute(
+        select(ProviderArtifact, Source)
+        .join(Source, Source.id == ProviderArtifact.source_id)
+        .where(
+            ProviderArtifact.runtime == runtime,
+            ProviderArtifact.enabled.is_(True),
+            ProviderArtifact.verified.is_(True),
+            Source.enabled.is_(True),
+            Source.status == "active",
+        )
+        .order_by(Source.quality_score.desc().nullslast(), Source.id.asc())
+        .limit(32)
+    ).all()
+    providers = [{
+        "source_id": source.id,
+        "name": source.name,
+        "version": artifact.version,
+        "sha256": artifact.sha256,
+        "protocol": artifact.protocol,
+        "capabilities": artifact.capabilities or [],
+        "timeout_seconds": artifact.timeout_seconds,
+        "artifact_url": f"/p/{token}/artifacts/{artifact.id}",
+    } for artifact, source in rows]
+    payload = {
+        "profile": f"mediahub-{runtime}-v1",
+        "runtime": runtime,
+        "protocol": "mediahub-provider-v1",
+        "search_endpoint": f"/api/v1/search?runtime={runtime}",
+        "detail_endpoint": f"/api/v1/detail?runtime={runtime}",
+        "providers": providers,
+    }
+    digest = _digest(payload)
+    return JSONResponse(
+        content=payload,
+        headers={
+            "ETag": f'"{digest}"',
+            "Cache-Control": "public, max-age=300",
+            "X-MediaHub-Runtime": runtime,
+        },
+    )
+
+
+@router.get("/p/{token}/artifacts/{artifact_id}", include_in_schema=False)
+def public_runtime_artifact(
+    token: str,
+    artifact_id: int,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Serve only enabled, verified artifacts through the publication token."""
+    expected = settings.publish_token
+    if not expected or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=404, detail="资源不存在")
+    row = db.get(ProviderArtifact, artifact_id)
+    if row is None or not row.enabled or not row.verified:
+        raise HTTPException(status_code=404, detail="资源不存在")
+    source = db.get(Source, row.source_id)
+    if source is None or not source.enabled or source.status != "active":
+        raise HTTPException(status_code=404, detail="资源不存在")
+    root = Path(settings.providers_dir).resolve() / str(source.id) / row.runtime / row.version
+    entry = (root / row.entry).resolve()
+    if root not in entry.parents or not entry.is_file():
+        raise HTTPException(status_code=404, detail="资源不存在")
+    digest = hashlib.sha256(entry.read_bytes()).hexdigest()
+    if not hmac.compare_digest(digest, row.sha256):
+        raise HTTPException(status_code=409, detail="资源校验失败")
+    media_type = "application/java-archive" if row.runtime == "jar" else "text/x-python"
+    return FileResponse(entry, media_type=media_type, filename=row.entry, headers={
+        "ETag": f'"{row.sha256}"',
+        "Cache-Control": "public, max-age=300, immutable",
+    })
 
 
 @router.get("/p/{token}.json", include_in_schema=False)
