@@ -147,7 +147,15 @@ async def probe_source(url: str, level: str = LEVEL_BASIC, source_id: int | None
         result["response_ms"] = int((time.monotonic() - started) * 1000)
         return result
 
-    if source_id is not None:\n        try:\n            from app.services.source_cache import store_source_cache\n            cache_info = store_source_cache(source_id, fetched)\n            result["cache_sha256"] = cache_info["sha256"]\n            result["cache_size"] = cache_info["content_length"]\n        except Exception as cache_exc:  # noqa: BLE001 - cache failure must not invalidate a successful remote probe\n            result["cache_error"] = type(cache_exc).__name__\n    result["http_status"] = fetched.get("status_code")
+    if source_id is not None:
+        try:
+            from app.services.source_cache import store_source_cache
+            cache_info = store_source_cache(source_id, fetched)
+            result["cache_sha256"] = cache_info["sha256"]
+            result["cache_size"] = cache_info["content_length"]
+        except Exception as cache_exc:  # noqa: BLE001 - cache failure must not invalidate a successful remote probe
+            result["cache_error"] = type(cache_exc).__name__
+    result["http_status"] = fetched.get("status_code")
     result["response_ms"] = int((time.monotonic() - started) * 1000)
     preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
     result["detected_format"] = preview.get("detected_format")
