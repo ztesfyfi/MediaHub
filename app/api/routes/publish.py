@@ -13,41 +13,35 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import require_admin
 from app.core.config import settings
 from app.db import get_db
-from app.models import PublishSnapshot, Source
+from app.models import PublishSnapshot, SiteEndpoint
 
 router = APIRouter(tags=["TVBox 发布"])
 admin = APIRouter(prefix="/api/v1/publish", dependencies=[Depends(require_admin)])
 
 
-# TVBox 站点类型约定：0 = XML，1 = CMS JSON，3 = Spider/JAR。
-# 整份配置类来源（tvbox_config/other）不能作为单站点发布，予以跳过。
-_SITE_TYPE = {"cms_xml": 0, "cms_json": 1, "spider": 3, "javascript": 3}
-
-
+# Only L2-verified HTTP CMS endpoints are eligible for public output.
+# Plugin/JAR/JS nodes remain excluded until a separately sandboxed runtime artifact exists.
 def _payload(db: Session) -> dict:
-    sources = list(db.scalars(
-        select(Source)
+    endpoints = list(db.scalars(
+        select(SiteEndpoint)
         .where(
-            Source.enabled.is_(True),
-            Source.status == "active",
-            Source.quality_tier == "优选",
-            Source.quality_score >= 80,
+            SiteEndpoint.status == "healthy",
+            SiteEndpoint.api_kind == "url",
+            SiteEndpoint.searchable.is_(True),
+            SiteEndpoint.site_type.in_([0, 1]),
         )
-        .order_by(Source.quality_score.desc(), Source.id.asc())
+        .order_by(SiteEndpoint.name.asc(), SiteEndpoint.identity_key.asc())
     ).all())
     sites = []
-    for source in sources:
-        site_type = _SITE_TYPE.get(source.source_type)
-        if site_type is None:
-            continue
+    for endpoint in endpoints:
         sites.append({
-            "key": f"mediahub-{source.id}",
-            "name": source.name,
-            "type": site_type,
-            "api": source.url,
+            "key": f"mediahub-{endpoint.identity_key[:16]}",
+            "name": endpoint.name,
+            "type": endpoint.site_type,
+            "api": endpoint.api,
             "searchable": 1,
-            "quickSearch": 1,
-            "filterable": 0,
+            "quickSearch": 1 if endpoint.quick_search else 0,
+            "filterable": 1 if endpoint.filterable else 0,
         })
     return {"sites": sites}
 
