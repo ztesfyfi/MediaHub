@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Source, SourceCheck, utc_now
 from app.services.quality import score_source
+from app.services.site_endpoints import upsert_extracted_sites
 
 
 def record_check(db: Session, source: Source, result: dict) -> None:
@@ -19,6 +20,9 @@ def record_check(db: Session, source: Source, result: dict) -> None:
         message=result.get("message"),
     )
     db.add(check)
+    if result.get("sites"):
+        # Manual and scheduled probes both feed the independent site node pool.
+        upsert_extracted_sites(db, source, result["sites"])
     source.quality_score, source.quality_tier = score_source(result)
     source.content_fingerprint = result.get("content_fingerprint")
     source.duplicate_of = None
