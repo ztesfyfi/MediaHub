@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import sessionmaker\nfrom types import SimpleNamespace
 
 from app.db import Base
 from app.models import Source, SourceCache
@@ -11,7 +11,7 @@ def test_source_cache_persists_content_and_deduplicates_files(tmp_path, monkeypa
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(source_cache, "SessionLocal", sessions)
-    monkeypatch.setattr(source_cache.settings, "source_cache_dir", str(tmp_path))
+    monkeypatch.setattr(source_cache, "settings", SimpleNamespace(source_cache_dir=str(tmp_path)))
 
     with sessions() as db:
         first = Source(name="A", source_type="tvbox", url="https://a.example/config")
