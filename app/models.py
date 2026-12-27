@@ -190,3 +190,56 @@ class ProviderArtifact(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+class SiteEndpoint(Base):
+    """A single extracted provider endpoint, deduplicated across config sources."""
+    __tablename__ = "site_endpoints"
+    __table_args__ = (
+        UniqueConstraint("identity_key", name="uq_site_endpoints_identity_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    identity_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    site_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    api: Mapped[str] = mapped_column(Text, nullable=False)
+    api_kind: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    site_type: Mapped[int] = mapped_column(Integer, nullable=False, default=-1, index=True)
+    searchable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
+    quick_search: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    filterable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    last_check_level: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    last_check_status: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
+    last_http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_response_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    source_links: Mapped[list["SourceSiteLink"]] = relationship(
+        back_populates="site", cascade="all, delete-orphan"
+    )
+
+
+class SourceSiteLink(Base):
+    """Many-to-many provenance: one endpoint can appear in multiple source configs."""
+    __tablename__ = "source_site_links"
+    __table_args__ = (
+        UniqueConstraint("source_id", "site_id", name="uq_source_site_link"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("site_endpoints.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_site_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_site_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    site: Mapped[SiteEndpoint] = relationship(back_populates="source_links")
