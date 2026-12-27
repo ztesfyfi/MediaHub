@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_admin
 from app.db import get_db
-from app.models import SiteEndpoint, Source, SourceSiteLink
+from app.models import SiteEndpoint, SiteEndpointCheck, Source, SourceSiteLink
+from app.services.site_probe import probe_site_endpoint
 from app.services.remote_fetch import fetch_remote_config
 from app.services.site_endpoints import extract_sites_from_config
 
@@ -98,4 +99,47 @@ def site_endpoint_summary(db: Session = Depends(get_db)) -> dict:
         "unsupported": statuses.get("unsupported", 0),
         "by_status": statuses,
         "note": "这里只统计独立站点节点；配置来源 HTTP 200 不代表节点已验证存活。",
+    }
+
+
+
+@router.post("/{site_id}/probe")
+async def probe_one_site(
+    site_id: int,
+    level: str = Query(default="L1", pattern="^(L1|L2)$"),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = db.get(SiteEndpoint, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="站点节点不存在")
+    return await probe_site_endpoint(db, site, level)
+
+
+@router.get("/{site_id}/checks")
+def site_check_history(
+    site_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = db.get(SiteEndpoint, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="站点节点不存在")
+    checks = list(db.scalars(
+        select(SiteEndpointCheck)
+        .where(SiteEndpointCheck.site_id == site_id)
+        .order_by(SiteEndpointCheck.checked_at.desc(), SiteEndpointCheck.id.desc())
+        .limit(limit)
+    ).all())
+    return {
+        "site_id": site_id,
+        "items": [{
+            "id": item.id,
+            "level": item.level,
+            "status": item.status,
+            "http_status": item.http_status,
+            "response_ms": item.response_ms,
+            "content_type": item.content_type,
+            "message": item.message,
+            "checked_at": item.checked_at,
+        } for item in checks],
     }
