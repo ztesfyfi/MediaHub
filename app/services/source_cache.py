@@ -95,13 +95,15 @@ def source_cache_summary() -> dict:
             select(func.count(SourceCache.id), func.coalesce(func.sum(SourceCache.content_length), 0))
         ).one()
         ok = int(db.scalar(select(func.count(SourceCache.id)).where(SourceCache.last_remote_status == "ok")) or 0)
-        failed = int(db.scalar(select(func.count(SourceCache.id)).where(SourceCache.last_remote_status == "fail")) or 0)\n        warning = int(db.scalar(select(func.count(SourceCache.id)).where(SourceCache.last_remote_status == "warn")) or 0)
+        failed = int(db.scalar(select(func.count(SourceCache.id)).where(SourceCache.last_remote_status == "fail")) or 0)
+        warning = int(db.scalar(select(func.count(SourceCache.id)).where(SourceCache.last_remote_status == "warn")) or 0)
     return {
         "entries": int(count or 0),
         "content_bytes": int(total_bytes or 0),
         "content_mb": round(int(total_bytes or 0) / 1024 / 1024, 2),
         "remote_verified": ok,
-        "remote_failed": failed,\n        "remote_warning": warning,
+        "remote_failed": failed,
+        "remote_warning": warning,
         "directory": settings.source_cache_dir,
         "policy": "缓存保留最后一次成功拉取的正文；缓存存在不代表远端仍有效。",
     }
