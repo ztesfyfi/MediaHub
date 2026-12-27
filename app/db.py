@@ -45,7 +45,9 @@ def init_db() -> None:
             connection.exec_driver_sql("PRAGMA journal_mode=WAL")
             connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
-    Base.metadata.create_all(bind=engine)\n\n    # SourceCache is a new additive table; create_all safely creates it on existing NAS volumes.
+    Base.metadata.create_all(bind=engine)
+
+    # SourceCache is a new additive table; create_all safely creates it on existing NAS volumes.
 
     # Additive SQLite upgrade for existing NAS volumes.
     if settings.database_url.startswith("sqlite"):
