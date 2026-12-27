@@ -143,3 +143,38 @@ def site_check_history(
             "checked_at": item.checked_at,
         } for item in checks],
     }
+
+
+
+@router.post("/probe-pending")
+async def probe_pending_sites(
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Probe deduplicated pending nodes once each: L1 first, then L2 only if reachable."""
+    sites = list(db.scalars(
+        select(SiteEndpoint)
+        .where(SiteEndpoint.status == "pending", SiteEndpoint.api_kind == "url")
+        .order_by(SiteEndpoint.id.asc())
+        .limit(limit)
+    ).all())
+    results = []
+    for site in sites:
+        l1 = await probe_site_endpoint(db, site, "L1")
+        l2 = None
+        if l1.get("status") == "ok":
+            l2 = await probe_site_endpoint(db, site, "L2")
+        results.append({
+            "site_id": site.id,
+            "name": site.name,
+            "l1": l1,
+            "l2": l2,
+            "final_status": site.status,
+        })
+    return {
+        "processed": len(results),
+        "l1_passed": sum(1 for item in results if item["l1"].get("status") == "ok"),
+        "l2_passed": sum(1 for item in results if item["l2"] and item["l2"].get("status") == "ok"),
+        "items": results,
+        "note": "节点先按 API 身份去重入池，再逐个执行 L1；只有 L1 通过才执行 L2。",
+    }
