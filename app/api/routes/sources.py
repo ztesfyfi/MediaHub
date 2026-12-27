@@ -237,7 +237,7 @@ async def probe_single_source(
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="来源不存在")
-    result = await probe_source(source.url, level=level)
+    result = await probe_source(source.url, level=level, source_id=source.id)
     _record_check(db, source, result)
     return ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True)
 
@@ -292,6 +292,21 @@ def disable_source(source_id: int, db: Session = Depends(get_db)) -> Response:
     source.enabled = False
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{source_id}/cache")
+def get_source_cache(source_id: int) -> Response:
+    from app.services.source_cache import read_source_cache
+    content = read_source_cache(source_id)
+    if content is None:
+        raise HTTPException(status_code=404, detail="该来源没有可用的本地缓存")
+    return Response(content=content, media_type="text/plain; charset=utf-8")
+
+
+@router.get("/cache/summary")
+def cache_summary() -> dict:
+    from app.services.source_cache import source_cache_summary
+    return source_cache_summary()
 
 
 @router.get("/quality/summary")

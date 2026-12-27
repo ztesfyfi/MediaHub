@@ -265,9 +265,9 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 ## 直连片库搜索与播放（日常自用主入口）
 
-- 首页默认「直连片库搜索」，对已采集的直连 CMS/XML 源聚合搜索，结果直接带可播放地址，点分集即可播放、失败自动换源；「资源站插件搜索」作为第二个页签保留。
+- 首页默认「直连片库搜索」，仅对已启用（active）的直连 CMS/XML 源聚合搜索，结果直接带可播放地址；按相同集名切换备用源，避免失败时误跳到其它集；「资源站插件搜索」作为第二个页签保留。
 - 直连源包括 `cms_xml` / `cms_json` 单站来源，以及 `tvbox_config` 清单内的直连站点（`type` 0/1、`api` 为 URL）。Spider/JAR 站点因需执行第三方代码，不参与直连搜索。
-- 搜索 API：`GET /api/v1/catalog/search?keyword=片名&page=1&media_type=all|movie|tv`；可搜站点清单：`GET /api/v1/catalog/sites`。
+- 搜索 API：`GET /api/v1/catalog/search?keyword=片名&page=1&media_type=all|movie|tv`；页码会映射到 CMS 常用的 `pg` 参数，并保留来源 URL 的其它查询参数；可搜站点清单：`GET /api/v1/catalog/sites`。
 - 搜索结果解析 JSON（`vod_play_url`）与 XML（`dl/dd`），把 `集名$地址#集名$地址` 解析为分集直链；同名同类型结果合并（缺失年份自动归并到有年份的条目），多源命中列在同一影片下便于换源。
 - 所有外发请求走统一的 SSRF 边界（DNS 固定、逐跳重定向校验、端口白名单、大小与超时限制），单站失败隔离不影响其它站点。
 - 播放地址直链不经过 NAS 转发，前端直接播放；m3u8 使用 hls.js，mp4 使用原生播放器，失效自动尝试备用源。
@@ -282,3 +282,13 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 同名、同年份、同媒体类型的结果合并为一条影片记录，同时保留各资源站 detail_id 和网盘资源定位信息。
 - Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
 - 当前已实现搜索、资源结果展示和 Provider 详情/剧集查询。Provider 插件返回的是网盘分享链接，网盘官方授权与真实播放地址解析仍是后续阶段；直连源的直链播放见上文「直连片库搜索与播放」。
+
+
+## 持久化站点缓存池（0.9.x）
+
+- 每次成功拉取来源配置后，将正文原子写入 `/data/cache/sources`，文件按 SHA-256 内容寻址；相同正文只保存一份文件，不同来源可共享同一缓存文件。
+- SQLite `source_caches` 保存来源与缓存文件的映射、内容指纹、长度、ETag、Last-Modified、最终 URL 和最近一次远端验证状态。
+- 缓存保留最后一次成功拉取的正文。远端检测失败时只标记 `last_remote_status=fail` 和错误信息，不删除最后一份成功缓存，方便诊断与恢复。
+- 缓存存在不代表原站仍有效；L1/L2 检测仍然回源验证，只有远端验证通过的来源才能按既有审核规则进入发布流程。
+- 管理接口 `GET /api/v1/sources/cache/summary` 返回缓存条目数、正文占用、远端验证成功/失败数量。
+- Docker 部署需将 `/data` 挂载到宿主机持久化目录；可通过 `MEDIAHUB_SOURCE_CACHE_DIR` 修改缓存目录。

@@ -35,12 +35,18 @@ def client(tmp_path, monkeypatch):
     engine.dispose()
 
 
-def _add_source(client, name: str, source_type: str, url: str) -> int:
+def _add_source(client, name: str, source_type: str, url: str, *, status: str = "active") -> int:
     response = client.post("/api/v1/sources", headers=ADMIN, json={
         "name": name, "source_type": source_type, "url": url
     })
     assert response.status_code == 201, response.text
-    return response.json()["id"]
+    source_id = response.json()["id"]
+    if status != "candidate":
+        updated = client.patch(
+            f"/api/v1/sources/{source_id}", headers=ADMIN, json={"status": status}
+        )
+        assert updated.status_code == 200, updated.text
+    return source_id
 
 
 # ---------- 播放地址解析 ----------
@@ -206,3 +212,54 @@ def test_catalog_sites_empty_without_sources(client):
     result = client.get("/api/v1/catalog/sites")
     assert result.status_code == 200
     assert result.json()["count"] == 0
+
+
+
+def test_catalog_search_passes_page_and_preserves_existing_query_parameters(client, monkeypatch):
+    _add_source(client, "分页源", "cms_json", "https://pages.example/api?ac=list&wd=old&tag=a&tag=b")
+
+    seen = []
+
+    async def fake_fetch(url):
+        seen.append(url)
+        return {"status_code": 200, "content": json.dumps({"list": []}), "final_url": url}
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", fake_fetch)
+    response = client.get(
+        "/api/v1/catalog/search",
+        params={"keyword": "测试片", "page": 3},
+    )
+    assert response.status_code == 200
+    from urllib.parse import parse_qs, urlsplit
+
+    query = parse_qs(urlsplit(seen[0]).query)
+    assert query["wd"] == ["测试片"]
+    assert query["pg"] == ["3"]
+    assert query["ac"] == ["list"]
+    assert query["tag"] == ["a", "b"]
+
+
+def test_catalog_search_excludes_candidate_sources(client, monkeypatch):
+    _add_source(client, "正式源", "cms_json", "https://active.example/api")
+    _add_source(
+        client, "候选源", "cms_json", "https://candidate.example/api", status="candidate"
+    )
+    requested = []
+
+    async def fake_fetch(url):
+        requested.append(url)
+        return {"status_code": 200, "content": json.dumps({"list": []}), "final_url": url}
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", fake_fetch)
+    response = client.get("/api/v1/catalog/search", params={"keyword": "测试片"})
+    assert response.status_code == 200
+    assert response.json()["site_count"] == 1
+    assert len(requested) == 1
+    assert "active.example" in requested[0]
+
+
+def test_playback_urls_reject_private_hosts_and_embedded_credentials():
+    assert catalog_module._safe_http("http://127.0.0.1/video.m3u8") is None
+    assert catalog_module._safe_http("http://192.168.1.10/video.mp4") is None
+    assert catalog_module._safe_http("https://user:pass@example.com/video.mp4") is None
+    assert catalog_module._safe_http("https://cdn.example.com/video.mp4") == "https://cdn.example.com/video.mp4"

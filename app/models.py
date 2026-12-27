@@ -190,3 +190,24 @@ class ProviderArtifact(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
     )
+
+
+class SourceCache(Base):
+    """Persistent last-known-good source document cache; remote validity is tracked separately."""
+    __tablename__ = "source_caches"
+    __table_args__ = (UniqueConstraint("source_id", name="uq_source_caches_source_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    cache_path: Mapped[str] = mapped_column(Text, nullable=False)
+    content_length: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content_type: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    etag: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    last_modified: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    final_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_remote_status: Mapped[str] = mapped_column(String(20), nullable=False, default="ok", index=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
