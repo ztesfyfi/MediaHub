@@ -45,3 +45,25 @@ async def auto_probe_loop() -> None:
     while True:
         await asyncio.sleep(interval)
         await _run_once_if_idle()
+
+
+async def site_endpoint_probe_loop() -> None:
+    """Periodically retry extracted site nodes independently from source checks."""
+    from app.db import SessionLocal
+    from app.services.site_probe import probe_due_site_endpoints
+
+    while True:
+        await asyncio.sleep(60)
+        try:
+            with SessionLocal() as db:
+                result = await probe_due_site_endpoints(db, limit=50)
+            if result["processed"]:
+                logger.info(
+                    "站点节点复检完成：处理 %s，L1通过 %s，L2通过 %s",
+                    result["processed"], result["l1_passed"], result["l2_passed"],
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("站点节点自动复检失败")
+        await asyncio.sleep(15 * 60)

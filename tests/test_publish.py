@@ -1,3 +1,6 @@
+import hashlib
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app import db as db_module
 from app.core.config import settings
 from app.main import app
-from app.models import Source
+from app.models import ProviderArtifact, SiteEndpoint, Source
 
 ADMIN = {"X-Admin-Token": "publish-admin-test"}
 
@@ -29,21 +32,31 @@ def client(tmp_path):
     engine.dispose()
 
 
-def add_source(name, *, status="active", tier="优选", enabled=True, score=90):
+def add_endpoint(name, *, status="healthy", site_type=1, api_kind="url", searchable=True):
     with db_module.SessionLocal() as db:
-        row = Source(
-            name=name, source_type="cms_json", url=f"https://example.org/{name}.json",
-            status=status, quality_tier=tier, enabled=enabled, quality_score=score,
+        row = SiteEndpoint(
+            identity_key=hashlib.sha256(name.encode("utf-8")).hexdigest(),
+            name=name,
+            site_key=name,
+            api=f"https://example.org/{name}/api.php",
+            api_kind=api_kind,
+            site_type=site_type,
+            searchable=searchable,
+            quick_search=True,
+            filterable=True,
+            status=status,
         )
         db.add(row)
         db.commit()
 
 
-def test_publish_only_active_preferred_sources_and_stable_snapshot(client):
-    add_source("keep")
-    add_source("candidate", status="candidate")
-    add_source("not-preferred", tier="普通")
-    add_source("disabled", enabled=False)
+def test_publish_only_l2_healthy_searchable_endpoints_and_stable_snapshot(client):
+    add_endpoint("keep")
+    add_endpoint("degraded", status="degraded")
+    add_endpoint("pending", status="pending")
+    add_endpoint("not-searchable", searchable=False)
+    add_endpoint("plugin", site_type=3, api_kind="plugin")
+
     response = client.post("/api/v1/publish/snapshot", headers=ADMIN)
     assert response.status_code == 201
     assert response.json()["source_count"] == 1
@@ -60,32 +73,23 @@ def test_publish_requires_snapshot_and_secret(client):
     assert client.post("/api/v1/publish/snapshot").status_code == 401
 
 
-def test_publish_maps_site_type_and_skips_unsupported(client):
-    add_source("json-source")
-    add_source("spider-source")
-    add_source("xml-source")
-    add_source("config-source")
-
-    with db_module.SessionLocal() as db:
-        rows = list(db.query(Source).order_by(Source.id).all())
-        names = {row.name: row for row in rows}
-        names["spider-source"].source_type = "spider"
-        names["xml-source"].source_type = "cms_xml"
-        names["config-source"].source_type = "tvbox_config"
-        db.commit()
+def test_publish_maps_cms_site_type_and_skips_plugins(client):
+    add_endpoint("json-source", site_type=1)
+    add_endpoint("xml-source", site_type=0)
+    add_endpoint("spider-source", site_type=3, api_kind="plugin")
 
     snapshot = client.post("/api/v1/publish/snapshot", headers=ADMIN).json()
     sites = client.get("/p/stable-subscription-secret.json").json()["sites"]
     by_name = {site["name"]: site["type"] for site in sites}
 
-    assert snapshot["source_count"] == 3
-    assert by_name == {"json-source": 1, "spider-source": 3, "xml-source": 0}
+    assert snapshot["source_count"] == 2
+    assert by_name == {"json-source": 1, "xml-source": 0}
 
 
 def test_snapshot_rollback_creates_new_immutable_version(client):
-    add_source("first")
+    add_endpoint("first")
     first = client.post("/api/v1/publish/snapshot", headers=ADMIN).json()
-    add_source("second")
+    add_endpoint("second")
     second = client.post("/api/v1/publish/snapshot", headers=ADMIN).json()
     assert second["version"] == first["version"] + 1
 
@@ -96,3 +100,89 @@ def test_snapshot_rollback_creates_new_immutable_version(client):
     assert rolled.json()["version"] == second["version"] + 1
     assert rolled.json()["source_count"] == 1
     assert client.get("/p/stable-subscription-secret.json").json()["sites"][0]["name"] == "first"
+
+
+def test_runtime_profiles_are_separate_and_never_fallback(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "providers_dir", str(tmp_path / "providers"))
+    with db_module.SessionLocal() as db:
+        source = Source(
+            name="runtime-provider",
+            source_type="provider",
+            url="https://example.org/provider",
+            status="active",
+            enabled=True,
+        )
+        db.add(source)
+        db.flush()
+        for runtime, version, filename in (
+            ("jar", "1.0.0", "provider.jar"),
+            ("python", "1.0.0", "provider.py"),
+        ):
+            folder = Path(settings.providers_dir) / str(source.id) / runtime / version
+            folder.mkdir(parents=True)
+            content = b"jar-binary-test" if runtime == "jar" else b"print('provider')\\n"
+            (folder / filename).write_bytes(content)
+            db.add(ProviderArtifact(
+                source_id=source.id,
+                runtime=runtime,
+                version=version,
+                entry=filename,
+                sha256=hashlib.sha256(content).hexdigest(),
+                capabilities=["search"],
+                protocol="mediahub-provider-v1",
+                verified=True,
+                enabled=(runtime == "jar"),
+            ))
+        db.commit()
+
+    jar_profile = client.get("/p/stable-subscription-secret/jar.json")
+    python_profile = client.get("/p/stable-subscription-secret/python.json")
+    assert jar_profile.status_code == 200
+    assert python_profile.status_code == 200
+    assert jar_profile.json()["runtime"] == "jar"
+    assert python_profile.json()["runtime"] == "python"
+    assert len(jar_profile.json()["providers"]) == 1
+    assert jar_profile.json()["providers"][0]["name"] == "runtime-provider"
+    assert python_profile.json()["providers"] == []
+    assert jar_profile.json()["search_endpoint"].endswith("runtime=jar")
+    assert python_profile.json()["search_endpoint"].endswith("runtime=python")
+
+
+def test_runtime_artifact_download_requires_enabled_verified_matching_source(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "providers_dir", str(tmp_path / "providers"))
+    with db_module.SessionLocal() as db:
+        source = Source(
+            name="python-provider",
+            source_type="provider",
+            url="https://example.org/python-provider",
+            status="active",
+            enabled=True,
+        )
+        db.add(source)
+        db.flush()
+        folder = Path(settings.providers_dir) / str(source.id) / "python" / "2.0"
+        folder.mkdir(parents=True)
+        content = b"print('hello')\\n"
+        (folder / "provider.py").write_bytes(content)
+        artifact = ProviderArtifact(
+            source_id=source.id,
+            runtime="python",
+            version="2.0",
+            entry="provider.py",
+            sha256=hashlib.sha256(content).hexdigest(),
+            capabilities=["search"],
+            protocol="mediahub-provider-v1",
+            verified=True,
+            enabled=True,
+        )
+        db.add(artifact)
+        db.commit()
+        artifact_id = artifact.id
+
+    downloaded = client.get(
+        f"/p/stable-subscription-secret/artifacts/{artifact_id}"
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == content
+    assert downloaded.headers["etag"] == f'"{hashlib.sha256(content).hexdigest()}"'
+    assert client.get(f"/p/wrong/artifacts/{artifact_id}").status_code == 404
