@@ -282,3 +282,18 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 同名、同年份、同媒体类型的结果合并为一条影片记录，同时保留各资源站 detail_id 和网盘资源定位信息。
 - Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
 - 当前已实现搜索、资源结果展示和 Provider 详情/剧集查询。Provider 插件返回的是网盘分享链接，网盘官方授权与真实播放地址解析仍是后续阶段；直连源的直链播放见上文「直连片库搜索与播放」。
+
+
+### Java / Python 独立发布配置（节点池升级）
+
+TVBox 的 HTTP CMS 节点订阅与 Provider 插件运行时配置分开发布，避免把 JAR/Python 插件误当成普通 CMS API：
+
+- TVBox HTTP CMS 节点：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`，只包含 L2 验证 healthy 的 JSON/XML 节点。
+- Java Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/jar.json`。
+- Python Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/python.json`。
+- Profile 只列出指定 runtime 中已验证、已启用、来源 active 的产物；不会从另一种 runtime 补位。
+- Profile 中的 `artifact_url` 指向受同一发布 token 保护的产物下载接口。服务端下载前再次校验来源状态、产物启用/验证状态、协议版本、文件路径和 SHA-256。
+- 搜索调用仍使用显式 runtime：`GET /api/v1/search?keyword=片名&runtime=jar` 或 `runtime=python`；详情接口同样必须指定 runtime。
+- 上传产物不会自动启用。必须先通过 Provider 协议验证，再由管理员主动启用。
+
+安全提示：JAR/Python 是可执行代码。当前进程隔离、超时、输出大小限制和 Java 堆内存限制不等同于完整操作系统沙箱；只启用自己信任的产物。
