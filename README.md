@@ -265,9 +265,9 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 ## 直连片库搜索与播放（日常自用主入口）
 
-- 首页默认「直连片库搜索」，对已采集的直连 CMS/XML 源聚合搜索，结果直接带可播放地址，点分集即可播放、失败自动换源；「资源站插件搜索」作为第二个页签保留。
+- 首页默认「直连片库搜索」，仅对已启用（active）的直连 CMS/XML 源聚合搜索，结果直接带可播放地址；按相同集名切换备用源，避免失败时误跳到其它集；「资源站插件搜索」作为第二个页签保留。
 - 直连源包括 `cms_xml` / `cms_json` 单站来源，以及 `tvbox_config` 清单内的直连站点（`type` 0/1、`api` 为 URL）。Spider/JAR 站点因需执行第三方代码，不参与直连搜索。
-- 搜索 API：`GET /api/v1/catalog/search?keyword=片名&page=1&media_type=all|movie|tv`；可搜站点清单：`GET /api/v1/catalog/sites`。
+- 搜索 API：`GET /api/v1/catalog/search?keyword=片名&page=1&media_type=all|movie|tv`；页码会映射到 CMS 常用的 `pg` 参数，并保留来源 URL 的其它查询参数；可搜站点清单：`GET /api/v1/catalog/sites`。
 - 搜索结果解析 JSON（`vod_play_url`）与 XML（`dl/dd`），把 `集名$地址#集名$地址` 解析为分集直链；同名同类型结果合并（缺失年份自动归并到有年份的条目），多源命中列在同一影片下便于换源。
 - 所有外发请求走统一的 SSRF 边界（DNS 固定、逐跳重定向校验、端口白名单、大小与超时限制），单站失败隔离不影响其它站点。
 - 播放地址直链不经过 NAS 转发，前端直接播放；m3u8 使用 hls.js，mp4 使用原生播放器，失效自动尝试备用源。
