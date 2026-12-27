@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from app import db as db_module
 from app.core.config import settings
 from app.main import app
-from app.models import SiteEndpoint
+from app.models import ProviderArtifact, SiteEndpoint, Source
 
 ADMIN = {"X-Admin-Token": "publish-admin-test"}
 
@@ -99,3 +100,89 @@ def test_snapshot_rollback_creates_new_immutable_version(client):
     assert rolled.json()["version"] == second["version"] + 1
     assert rolled.json()["source_count"] == 1
     assert client.get("/p/stable-subscription-secret.json").json()["sites"][0]["name"] == "first"
+
+
+def test_runtime_profiles_are_separate_and_never_fallback(client, tmp_path):
+    settings.providers_dir = str(tmp_path / "providers")
+    with db_module.SessionLocal() as db:
+        source = Source(
+            name="runtime-provider",
+            source_type="provider",
+            url="https://example.org/provider",
+            status="active",
+            enabled=True,
+        )
+        db.add(source)
+        db.flush()
+        for runtime, version, filename in (
+            ("jar", "1.0.0", "provider.jar"),
+            ("python", "1.0.0", "provider.py"),
+        ):
+            folder = Path(settings.providers_dir) / str(source.id) / runtime / version
+            folder.mkdir(parents=True)
+            content = b"jar-binary-test" if runtime == "jar" else b"print('provider')\\n"
+            (folder / filename).write_bytes(content)
+            db.add(ProviderArtifact(
+                source_id=source.id,
+                runtime=runtime,
+                version=version,
+                entry=filename,
+                sha256=hashlib.sha256(content).hexdigest(),
+                capabilities=["search"],
+                protocol="mediahub-provider-v1",
+                verified=True,
+                enabled=(runtime == "jar"),
+            ))
+        db.commit()
+
+    jar_profile = client.get("/p/stable-subscription-secret/jar.json")
+    python_profile = client.get("/p/stable-subscription-secret/python.json")
+    assert jar_profile.status_code == 200
+    assert python_profile.status_code == 200
+    assert jar_profile.json()["runtime"] == "jar"
+    assert python_profile.json()["runtime"] == "python"
+    assert len(jar_profile.json()["providers"]) == 1
+    assert jar_profile.json()["providers"][0]["name"] == "runtime-provider"
+    assert python_profile.json()["providers"] == []
+    assert jar_profile.json()["search_endpoint"].endswith("runtime=jar")
+    assert python_profile.json()["search_endpoint"].endswith("runtime=python")
+
+
+def test_runtime_artifact_download_requires_enabled_verified_matching_source(client, tmp_path):
+    settings.providers_dir = str(tmp_path / "providers")
+    with db_module.SessionLocal() as db:
+        source = Source(
+            name="python-provider",
+            source_type="provider",
+            url="https://example.org/python-provider",
+            status="active",
+            enabled=True,
+        )
+        db.add(source)
+        db.flush()
+        folder = Path(settings.providers_dir) / str(source.id) / "python" / "2.0"
+        folder.mkdir(parents=True)
+        content = b"print('hello')\\n"
+        (folder / "provider.py").write_bytes(content)
+        artifact = ProviderArtifact(
+            source_id=source.id,
+            runtime="python",
+            version="2.0",
+            entry="provider.py",
+            sha256=hashlib.sha256(content).hexdigest(),
+            capabilities=["search"],
+            protocol="mediahub-provider-v1",
+            verified=True,
+            enabled=True,
+        )
+        db.add(artifact)
+        db.commit()
+        artifact_id = artifact.id
+
+    downloaded = client.get(
+        f"/p/stable-subscription-secret/artifacts/{artifact_id}"
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == content
+    assert downloaded.headers["etag"] == f'"{hashlib.sha256(content).hexdigest()}"'
+    assert client.get(f"/p/wrong/artifacts/{artifact_id}").status_code == 404
