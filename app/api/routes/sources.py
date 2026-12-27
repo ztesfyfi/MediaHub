@@ -237,7 +237,7 @@ async def probe_single_source(
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="来源不存在")
-    result = await probe_source(source.url, level=level)
+    result = await probe_source(source.url, level=level, source_id=source.id)
     _record_check(db, source, result)
     return ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True)
 
@@ -294,7 +294,7 @@ def disable_source(source_id: int, db: Session = Depends(get_db)) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/quality/summary")
+@router.get("/cache/summary")\ndef cache_summary() -> dict:\n    from app.services.source_cache import source_cache_summary\n    return source_cache_summary()\n\n\n@router.get("/quality/summary")
 def quality_summary(db: Session = Depends(get_db)) -> dict:
     from sqlalchemy import func
     rows = db.execute(select(Source.quality_tier, func.count(Source.id)).group_by(Source.quality_tier)).all()
