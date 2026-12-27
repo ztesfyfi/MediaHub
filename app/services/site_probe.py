@@ -1,9 +1,11 @@
 """Independent L1/L2 probes for extracted HTTP site endpoints."""
 import json
 import time
+from datetime import timedelta
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import SiteEndpoint, SiteEndpointCheck, utc_now
@@ -125,3 +127,42 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
     db.commit()
     return {**result, "site_id": site.id, "node_status": site.status,
             "consecutive_failures": site.consecutive_failures}
+
+
+async def probe_due_site_endpoints(db: Session, limit: int = 50) -> dict:
+    """Retry failed nodes and refresh healthy nodes with bounded, status-based intervals."""
+    now = utc_now()
+    retry_after = now - timedelta(hours=1)
+    refresh_after = now - timedelta(hours=24)
+    due = or_(
+        SiteEndpoint.status == "pending",
+        (SiteEndpoint.status == "degraded") & (
+            SiteEndpoint.last_checked_at.is_(None) | (SiteEndpoint.last_checked_at <= retry_after)
+        ),
+        (SiteEndpoint.status == "quarantined") & (
+            SiteEndpoint.last_checked_at.is_(None) | (SiteEndpoint.last_checked_at <= refresh_after)
+        ),
+        (SiteEndpoint.status == "healthy") & (
+            SiteEndpoint.last_checked_at.is_(None) | (SiteEndpoint.last_checked_at <= refresh_after)
+        ),
+    )
+    sites = list(db.scalars(
+        select(SiteEndpoint)
+        .where(SiteEndpoint.api_kind == "url", due)
+        .order_by(SiteEndpoint.last_checked_at.asc().nullsfirst(), SiteEndpoint.id.asc())
+        .limit(max(1, min(limit, 200)))
+    ).all())
+    results = []
+    for site in sites:
+        l1 = await probe_site_endpoint(db, site, "L1")
+        l2 = await probe_site_endpoint(db, site, "L2") if l1.get("status") == "ok" else None
+        results.append({
+            "site_id": site.id, "name": site.name, "l1": l1, "l2": l2,
+            "final_status": site.status,
+        })
+    return {
+        "processed": len(results),
+        "l1_passed": sum(1 for item in results if item["l1"].get("status") == "ok"),
+        "l2_passed": sum(1 for item in results if item["l2"] and item["l2"].get("status") == "ok"),
+        "items": results,
+    }
