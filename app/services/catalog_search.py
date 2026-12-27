@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.models import Source
 from app.services.config_parser import preview_config
 from app.services.remote_fetch import fetch_remote_config
-from app.services.url_safety import UnsafeSourceUrl
+from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 MAX_SITES = 50
 SEARCH_CONCURRENCY = 6
@@ -52,23 +52,26 @@ def _text(value: Any, limit: int = 300) -> str | None:
 def _safe_http(value: Any) -> str | None:
     if not isinstance(value, str) or len(value) > 2048:
         return None
-    value = value.strip()
     try:
-        parsed = urlsplit(value)
-    except ValueError:
+        # Playback URLs are opened directly by the user's browser. Apply the same
+        # conservative lexical checks as source URLs to reject localhost/private
+        # IP literals, embedded credentials and malformed authorities.
+        return validate_source_url(value)
+    except (UnsafeSourceUrl, ValueError):
         return None
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return None
-    if parsed.username or parsed.password:
-        return None
-    return value
 
 
-def _with_keyword(url: str, keyword: str) -> str:
+def _with_keyword(url: str, keyword: str, page: int = 1) -> str:
     parts = urlsplit(url)
-    query = dict(parse_qsl(parts.query, keep_blank_values=True))
-    query["wd"] = keyword
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
+    # Preserve unrelated and repeated query parameters; replace only the common
+    # CMS search and page keys so a stale wd/pg does not override this request.
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key.lower() not in {"wd", "pg"}
+    ]
+    query.extend((("wd", keyword), ("pg", str(page))))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query, doseq=True), ""))
 
 
 def _media_type(label: Any) -> str:
@@ -281,7 +284,7 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
         select(Source)
         .where(
             Source.enabled.is_(True),
-            Source.status.in_(("active", "candidate")),
+            Source.status == "active",
             Source.source_type.in_(("cms_xml", "cms_json", "tvbox_config")),
         )
         .order_by(Source.quality_score.desc().nullslast(), Source.id.asc())
@@ -302,8 +305,8 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
     return unique[:MAX_SITES]
 
 
-async def _search_site(site: dict[str, Any], keyword: str) -> list[dict[str, Any]]:
-    fetched = await fetch_remote_config(_with_keyword(site["api"], keyword))
+async def _search_site(site: dict[str, Any], keyword: str, page: int) -> list[dict[str, Any]]:
+    fetched = await fetch_remote_config(_with_keyword(site["api"], keyword, page))
     items = _parse_results(fetched.get("content", ""))
     for item in items:
         item["source_id"] = site["source_id"]
@@ -326,7 +329,7 @@ async def search_catalog(
     async def run_one(site: dict[str, Any]) -> dict[str, Any]:
         try:
             async with semaphore:
-                items = await _search_site(site, keyword)
+                items = await _search_site(site, keyword, page)
             return {"ok": True, "site": site, "items": items}
         except asyncio.CancelledError:
             raise
