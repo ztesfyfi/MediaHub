@@ -19,7 +19,7 @@ from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
 from app.db import SessionLocal, init_db
-from app.services.auto_probe import auto_probe_loop
+from app.services.auto_probe import auto_probe_loop, site_endpoint_probe_loop
 from app.services.tasks import process_logs, tasks
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -39,13 +39,19 @@ async def lifespan(_: FastAPI):
     init_db()
     tasks.restore()
     scheduler = asyncio.create_task(auto_probe_loop())
+    site_scheduler = asyncio.create_task(site_endpoint_probe_loop())
     logger.info("MediaHub %s 启动完成（环境=%s）", settings.version, settings.environment)
     try:
         yield
     finally:
         scheduler.cancel()
+        site_scheduler.cancel()
         try:
             await scheduler
+        except asyncio.CancelledError:
+            pass
+        try:
+            await site_scheduler
         except asyncio.CancelledError:
             pass
         logger.info("MediaHub 已停止")
