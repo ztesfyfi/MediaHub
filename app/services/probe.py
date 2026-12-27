@@ -143,24 +143,31 @@ async def probe_source(url: str, level: str = LEVEL_BASIC, source_id: int | None
     try:
         fetched = await fetch_remote_config(url)
     except (UnsafeSourceUrl, ValueError) as exc:
+        if source_id is not None:
+            from app.services.source_cache import mark_source_cache_failure
+            mark_source_cache_failure(source_id, str(exc))
         result["message"] = str(exc)[:400]
         result["response_ms"] = int((time.monotonic() - started) * 1000)
         return result
 
-    if source_id is not None:
-        try:
-            from app.services.source_cache import store_source_cache
-            cache_info = store_source_cache(source_id, fetched)
-            result["cache_sha256"] = cache_info["sha256"]
-            result["cache_size"] = cache_info["content_length"]
-        except Exception as cache_exc:  # noqa: BLE001 - cache failure must not invalidate a successful remote probe
-            result["cache_error"] = type(cache_exc).__name__
     result["http_status"] = fetched.get("status_code")
     result["response_ms"] = int((time.monotonic() - started) * 1000)
     preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
     result["detected_format"] = preview.get("detected_format")
     result["detected_type"] = preview.get("detected_type")
     result["site_count"] = preview.get("site_count", 0)
+    if source_id is not None:
+        if not preview.get("parse_error") and preview.get("detected_type") != "unknown":
+            try:
+                from app.services.source_cache import store_source_cache
+                cache_info = store_source_cache(source_id, fetched)
+                result["cache_sha256"] = cache_info["sha256"]
+                result["cache_size"] = cache_info["content_length"]
+            except Exception as cache_exc:  # noqa: BLE001 - cache failure must not invalidate a successful remote probe
+                result["cache_error"] = type(cache_exc).__name__
+        else:
+            from app.services.source_cache import mark_source_cache_failure
+            mark_source_cache_failure(source_id, "远端返回内容无法识别为有效配置", status="warn")
     from app.services.quality import fingerprint_config_sites
     result["content_fingerprint"] = fingerprint_config_sites(preview.get("sites", []))
 
