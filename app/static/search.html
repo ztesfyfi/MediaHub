@@ -187,18 +187,26 @@ $("providerForm").addEventListener("submit",async event=>{
 });
 
 /* ---------- 播放器 ---------- */
-let playerState={list:[],index:0,hls:null,title:""};
+let playerState={list:[],index:0,hls:null,title:"",failedIndex:-1};
 function normName(name){return String(name||"").replace(/[\s·_\-—:：第集]/g,"");}
 function collectPlaylist(item,clickedSrc,clickedEp){
- const list=[];
- const add=src=>{for(const ep of src.episodes){if(normName(ep.name)===normName(clickedEp.name))list.push({label:src.source_name+" · "+src.site_name+" · "+ep.name,url:ep.url});}};
- for(const src of item.sources){if(normName(clickedEp.name)&&src!==clickedSrc)add(src);}
- if(!list.length){for(const src of item.sources){for(const ep of src.episodes){list.push({label:src.source_name+" · "+src.site_name+" · "+ep.name,url:ep.url});}}}
+ const list=[],seen=new Set([clickedEp.url]),target=normName(clickedEp.name);
+ if(!target)return list;
+ for(const src of item.sources){
+  if(src===clickedSrc)continue;
+  for(const ep of src.episodes){
+   const key=normName(ep.name);
+   if(key!==target||seen.has(ep.url))continue;
+   seen.add(ep.url);
+   list.push({label:src.source_name+" · "+src.site_name+" · "+ep.name,url:ep.url});
+  }
+ }
+ // Never fall back to a different episode or replay the clicked URL.
  return list;
 }
 function openPlayer(item,src,ep){
  const list=[{label:src.source_name+" · "+src.site_name+" · "+ep.name,url:ep.url},...collectPlaylist(item,src,ep)];
- playerState={list,index:0,hls:null,title:item.title};
+ playerState={list,index:0,hls:null,title:item.title,failedIndex:-1};
  $("playerTitle").textContent=item.title;
  $("player").classList.add("open");document.body.style.overflow="hidden";
  playCurrent();
@@ -214,7 +222,7 @@ function playCurrent(){
  if(window.Hls&&/m3u8/i.test(url)){
   const hls=new window.Hls();
   hls.loadSource(url);hls.attachMedia(video);
-  hls.on(window.Hls.Events.ERROR,function(_e,data){if(data.fatal){nextSource();}});
+  hls.on(window.Hls.Events.ERROR,function(_e,data){if(data.fatal){nextSource(true);}});
   playerState.hls=hls;
  }else{
   video.src=url;
@@ -222,12 +230,18 @@ function playCurrent(){
  video.play().catch(()=>{});
 }
 function destroyHls(){if(playerState.hls){try{playerState.hls.destroy();}catch(e){}playerState.hls=null;}}
-function nextSource(){
+function nextSource(fromError=false){
+ if(fromError){
+  // hls.js and the video element can report the same fatal failure. Advance
+  // only once for a given item; the manual "换一个源" button remains repeatable.
+  if(playerState.failedIndex===playerState.index)return;
+  playerState.failedIndex=playerState.index;
+ }
  if(playerState.index<playerState.list.length-1){playerState.index++;playCurrent();}
- else{$("playerStatus").textContent="当前源的播放地址已失效，且没有更多备用源。";}
+ else{$("playerStatus").textContent="当前源的播放地址已失效，且没有同一集的备用源。";}
 }
 $("nextSource").addEventListener("click",nextSource);
 $("closePlayer").addEventListener("click",()=>{$("player").classList.remove("open");document.body.style.overflow="";destroyHls();const v=$("playerVideo");v.pause();v.removeAttribute("src");});
-$("playerVideo").addEventListener("error",()=>nextSource());
+$("playerVideo").addEventListener("error",()=>nextSource(true));
 })();
 </script></body></html>
