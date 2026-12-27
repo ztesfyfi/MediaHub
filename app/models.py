@@ -243,3 +243,18 @@ class SourceSiteLink(Base):
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     site: Mapped[SiteEndpoint] = relationship(back_populates="source_links")
+
+
+class SiteEndpointCheck(Base):
+    """Immutable per-endpoint probe history."""
+    __tablename__ = "site_endpoint_checks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("site_endpoints.id", ondelete="CASCADE"), nullable=False, index=True)
+    level: Mapped[str] = mapped_column(String(8), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    response_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
