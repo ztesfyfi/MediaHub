@@ -66,12 +66,12 @@ def store_source_cache(source_id: int, fetched: dict) -> dict:
     return {"sha256": digest, "cache_path": str(target), "content_length": len(content.encode("utf-8"))}
 
 
-def mark_source_cache_failure(source_id: int, message: str) -> None:
+def mark_source_cache_failure(source_id: int, message: str, status: str = "fail") -> None:
     """Keep cached bytes but record that the origin could not be verified."""
     with SessionLocal() as db:
         entry = db.scalar(select(SourceCache).where(SourceCache.source_id == source_id))
         if entry is not None:
-            entry.last_remote_status = "fail"
+            entry.last_remote_status = status if status in {"fail", "warn"} else "fail"
             entry.last_error = message[:500]
             db.commit()
 
