@@ -130,6 +130,7 @@ def public_runtime_profile(
             ProviderArtifact.runtime == runtime,
             ProviderArtifact.enabled.is_(True),
             ProviderArtifact.verified.is_(True),
+            ProviderArtifact.protocol == "mediahub-provider-v1",
             Source.enabled.is_(True),
             Source.status == "active",
         )
@@ -176,7 +177,7 @@ def public_runtime_artifact(
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=404, detail="资源不存在")
     row = db.get(ProviderArtifact, artifact_id)
-    if row is None or not row.enabled or not row.verified:
+    if row is None or not row.enabled or not row.verified or row.protocol != "mediahub-provider-v1":
         raise HTTPException(status_code=404, detail="资源不存在")
     source = db.get(Source, row.source_id)
     if source is None or not source.enabled or source.status != "active":
