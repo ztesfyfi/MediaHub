@@ -1,8 +1,4 @@
-"""Extract and deduplicate individual site endpoints from imported TVBox configs.
-
-This layer never executes JAR/JS/Spider code. It only stores provider metadata and
-safe direct HTTP API URLs for later isolated probing.
-"""
+"""Extract and deduplicate individual site endpoints from imported TVBox configs."""
 import hashlib
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -40,18 +36,16 @@ def _identity(site: dict) -> tuple[str, str]:
     return hashlib.sha256(material.encode("utf-8")).hexdigest(), canonical
 
 
-def extract_sites_from_config(db: Session, source: Source, content: str) -> dict:
-    preview = preview_config(content, filename=source.url)
+def upsert_extracted_sites(db: Session, source: Source, items: list[dict]) -> dict:
     extracted = 0
     linked = 0
     invalid = 0
-    for item in preview.get("sites", []):
+    for item in items:
         try:
             identity_key, canonical_api = _identity(item)
         except (UnsafeSourceUrl, ValueError):
             invalid += 1
             continue
-
         site = db.scalar(select(SiteEndpoint).where(SiteEndpoint.identity_key == identity_key))
         metadata = {
             "jar_present": bool(item.get("jar_present")),
@@ -80,18 +74,13 @@ def extract_sites_from_config(db: Session, source: Source, content: str) -> dict
             db.flush()
             extracted += 1
         else:
-            # Keep the first non-empty display name and merge safe metadata without
-            # overwriting endpoint check state or operator-controlled status.
             if (not site.name or site.name.startswith("未命名")) and item.get("name"):
                 site.name = item["name"]
             site.metadata_json = {**(site.metadata_json or {}), **metadata}
-
-        link = db.scalar(
-            select(SourceSiteLink).where(
-                SourceSiteLink.source_id == source.id,
-                SourceSiteLink.site_id == site.id,
-            )
-        )
+        link = db.scalar(select(SourceSiteLink).where(
+            SourceSiteLink.source_id == source.id,
+            SourceSiteLink.site_id == site.id,
+        ))
         if link is None:
             db.add(SourceSiteLink(
                 source_id=source.id,
@@ -106,23 +95,27 @@ def extract_sites_from_config(db: Session, source: Source, content: str) -> dict
             link.last_seen_at = _utcnow()
             link.source_site_key = item.get("key")
             link.source_site_name = item.get("name")
-
     source.source_metadata = {
         **(source.source_metadata or {}),
         "site_extraction": {
             "last_extracted_at": _utcnow().isoformat(),
-            "parsed_sites": len(preview.get("sites", [])),
+            "parsed_sites": len(items),
             "new_nodes": extracted,
             "new_source_links": linked,
             "invalid_nodes": invalid,
         },
     }
-    db.commit()
     return {
         "source_id": source.id,
-        "detected_type": preview.get("detected_type"),
-        "parsed_sites": len(preview.get("sites", [])),
+        "parsed_sites": len(items),
         "new_nodes": extracted,
         "new_source_links": linked,
         "invalid_nodes": invalid,
     }
+
+
+def extract_sites_from_config(db: Session, source: Source, content: str) -> dict:
+    preview = preview_config(content, filename=source.url)
+    result = upsert_extracted_sites(db, source, preview.get("sites", []))
+    db.commit()
+    return {**result, "detected_type": preview.get("detected_type")}
