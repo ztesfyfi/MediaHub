@@ -102,8 +102,8 @@ def test_snapshot_rollback_creates_new_immutable_version(client):
     assert client.get("/p/stable-subscription-secret.json").json()["sites"][0]["name"] == "first"
 
 
-def test_runtime_profiles_are_separate_and_never_fallback(client, tmp_path):
-    settings.providers_dir = str(tmp_path / "providers")
+def test_runtime_profiles_are_separate_and_never_fallback(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "providers_dir", str(tmp_path / "providers"))
     with db_module.SessionLocal() as db:
         source = Source(
             name="runtime-provider",
@@ -148,8 +148,8 @@ def test_runtime_profiles_are_separate_and_never_fallback(client, tmp_path):
     assert python_profile.json()["search_endpoint"].endswith("runtime=python")
 
 
-def test_runtime_artifact_download_requires_enabled_verified_matching_source(client, tmp_path):
-    settings.providers_dir = str(tmp_path / "providers")
+def test_runtime_artifact_download_requires_enabled_verified_matching_source(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "providers_dir", str(tmp_path / "providers"))
     with db_module.SessionLocal() as db:
         source = Source(
             name="python-provider",
