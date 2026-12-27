@@ -81,10 +81,10 @@ def test_plugin_provider_is_recorded_but_not_marked_as_http_probeable():
 
 
 def _endpoint(db: Session, identity: str, status: str, site_type: int = 1, api_kind: str = "url", checked_at=None):
-    from app.models import utc_now
+    import hashlib
 
     node = SiteEndpoint(
-        identity_key=identity * 64,
+        identity_key=hashlib.sha256(identity.encode("utf-8")).hexdigest(),
         name=identity,
         api=f"https://{identity}.example/api.php",
         api_kind=api_kind,
