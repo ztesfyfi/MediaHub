@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from pydantic import ValidationError
@@ -56,7 +56,21 @@ def list_sources(
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> list[Source]:
-    statement = select(Source).order_by(Source.updated_at.desc())
+    latest_status_for_order = (
+        select(SourceCheck.status)
+        .where(SourceCheck.source_id == Source.id)
+        .order_by(SourceCheck.checked_at.desc(), SourceCheck.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    statement = select(Source).order_by(
+        case(
+            (Source.status == "quarantined", 0),
+            (latest_status_for_order == "fail", 1),
+            else_=2,
+        ),
+        Source.updated_at.desc(),
+    )
     if status_filter:
         statement = statement.where(Source.status == status_filter)
     if source_type:
