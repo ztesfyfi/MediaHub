@@ -156,7 +156,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     <div class="top"><div><h2>接口来源池</h2><div class="muted">新来源默认进入候选池，不会自动发布或执行第三方脚本。</div></div>
       <div class="toolbar"><select id="statusFilter" style="max-width:140px"><option value="">全部状态</option><option value="candidate">候选</option><option value="active">正式</option><option value="quarantined">隔离</option><option value="disabled">停用</option></select><select id="qualityTierFilter" style="max-width:130px"><option value="">全部质量层级</option><option>优选</option><option>观察</option><option>待复检</option><option>淘汰</option><option>重复</option></select><input id="minScoreFilter" type="number" min="0" max="100" placeholder="最低分" style="max-width:90px"><input id="checkedAfterFilter" type="date" title="最近检测日期起" style="max-width:160px"><select id="lastCheckFilter" style="max-width:120px"><option value="">全部检测结果</option><option value="ok">成功</option><option value="warn">警告</option><option value="fail">失败</option></select></div>
     </div>
-    <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button><select id="bulkSourceAction" style="max-width:150px"><option value="enable">批量启用</option><option value="quarantine">批量隔离</option><option value="delete">批量删除</option></select><button id="bulkSourceApply" class="secondary" type="button">执行批量操作</button></div>
+    <div class="toolbar" style="margin-top:10px"><button id="probeAllButton" class="secondary" type="button">检测全部来源</button><button id="probeFilteredButton" class="secondary" type="button">检测当前筛选结果</button><button id="probeFailedButton" class="secondary" type="button">只检测失败源</button><select id="bulkSourceAction" style="max-width:150px"><option value="enable">批量启用</option><option value="quarantine">批量隔离</option><option value="delete">批量删除</option></select><button id="bulkSourceApply" class="secondary" type="button">执行批量操作</button></div>
     <div id="probeResult" class="muted" style="margin-top:8px"></div>
     <div id="schedulerStatus" class="muted" style="margin-top:6px">正在读取自动检测设置…</div>
     <div id="taskProgress" class="progress" style="display:none" aria-live="polite">
@@ -337,6 +337,49 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     tick();
     pollTimer = setInterval(tick, 900);
   }
+  async function probeFilteredSources(failOnly = false) {
+    const output = $("probeResult");
+    const buttons = [$("probeFilteredButton"), $("probeFailedButton")];
+    buttons.forEach(button => button.disabled = true);
+    output.textContent = "正在读取筛选来源…";
+    try {
+      const params = new URLSearchParams({limit:"200",offset:"0"});
+      if ($("statusFilter").value) params.set("status", $("statusFilter").value);
+      if ($("qualityTierFilter").value) params.set("quality_tier", $("qualityTierFilter").value);
+      if ($("minScoreFilter").value) params.set("min_score", $("minScoreFilter").value);
+      if ($("checkedAfterFilter").value) params.set("checked_after", $("checkedAfterFilter").value + "T00:00:00Z");
+      if (failOnly) params.set("last_check_status", "fail");
+      else if ($("lastCheckFilter").value) params.set("last_check_status", $("lastCheckFilter").value);
+      const rows = [];
+      let offset = 0;
+      while (true) {
+        params.set("offset", String(offset));
+        const page = await api("/api/v1/sources?" + params.toString());
+        rows.push(...page);
+        if (page.length < 200) break;
+        offset += page.length;
+      }
+      if (!rows.length) { output.textContent = failOnly ? "当前没有检测失败的来源。" : "当前筛选条件下没有来源。"; return; }
+      let passed = 0, failed = 0;
+      for (let index = 0; index < rows.length; index++) {
+        const row = rows[index];
+        output.textContent = "正在检测 " + (index + 1) + "/" + rows.length + "：" + row.name;
+        try {
+          const result = await api("/api/v1/sources/" + row.id + "/probe?level=L1", {method:"POST"});
+          if (result.status === "ok") passed++; else failed++;
+        } catch (_) { failed++; }
+      }
+      output.textContent = "筛选检测完成：成功 " + passed + " 个，失败 " + failed + " 个。";
+      await loadSources();
+      await loadDashboard();
+    } catch (error) {
+      output.textContent = "筛选检测失败：" + error.message;
+    } finally {
+      buttons.forEach(button => button.disabled = false);
+    }
+  }
+  $("probeFilteredButton").addEventListener("click", () => probeFilteredSources(false));
+  $("probeFailedButton").addEventListener("click", () => probeFilteredSources(true));
   $("bulkSourceApply").addEventListener("click", async () => {
     const ids = Array.from(document.querySelectorAll("#sourceList input[data-source-select]:checked")).map(box => Number(box.dataset.sourceSelect));
     if (!ids.length) { $("probeResult").textContent = "请先勾选要处理的来源。"; return; }
