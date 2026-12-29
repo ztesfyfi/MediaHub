@@ -267,7 +267,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       $("dashTotal").textContent = quality.total ?? "—";
       $("dashScheduler").textContent = scheduler.enabled ? "已开启" : "已关闭";
       const last = tasks.find(task => task.kind === "probe-all");
-      $("dashLastProbe").textContent = last ? "最近批量检测：" + ({done:"完成",failed:"失败",running:"进行中",pending:"等待中"}[last.status] || last.status) + " · " + new Date(last.updated_at || last.created_at || Date.now()).toLocaleString() : "暂无批量检测记录";
+      $("dashLastProbe").textContent = last ? "最近批量检测：" + ({done:"完成",failed:"失败",running:"进行中",pending:"等待中"}[last.status] || last.status) + " · " + new Date(((last.finished_at || last.started_at || last.created_at) || Date.now() / 1000) * 1000).toLocaleString() : "暂无批量检测记录";
       const fullUrl = publish.subscription_path ? location.origin + publish.subscription_path : "未配置 MEDIAHUB_PUBLISH_TOKEN";
       $("subscriptionUrl").textContent = fullUrl;
       $("publishSubscriptionUrl").textContent = fullUrl;
