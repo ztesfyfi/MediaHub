@@ -167,7 +167,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     <div class="toolbar" style="margin-top:8px"><button id="taskHistoryRefresh" class="secondary" type="button">刷新任务历史</button></div>
     <div id="taskHistory" class="muted" style="margin-top:8px"></div>
     <div id="qualitySummary" class="summary" aria-live="polite"></div>
-    <div id="sourceList" class="empty">正在加载……</div>
+    <div id="sourceList" class="empty">正在加载……</div><button id="loadMoreSources" class="secondary" type="button" style="display:none;margin-top:10px">加载更多来源</button>
   </section>
 
   <section class="panel">
@@ -352,6 +352,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     finally { button.disabled = false; }
   });
   $("taskHistoryRefresh").addEventListener("click", loadTaskHistory);
+  $("loadMoreSources").addEventListener("click", () => loadSources(false));
   $("probeAllButton").addEventListener("click", async () => {
     const button = $("probeAllButton");
     const output = $("probeResult");
@@ -551,10 +552,13 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("clearPreviewButton").addEventListener("click", () => {
     $("configFilename").value = ""; $("configContent").value = ""; $("previewResult").replaceChildren();
   });
-  async function loadSources() {
-    const holder = $("sourceList"); holder.className = "empty"; holder.textContent = "正在加载……";
+  let sourceOffset = 0;
+  const sourcePageSize = 50;
+  async function loadSources(reset = true) {
+    const holder = $("sourceList");
+    if (reset) { sourceOffset = 0; holder.className = "empty"; holder.textContent = "正在加载……"; $("loadMoreSources").style.display = "none"; }
     try {
-      const params = new URLSearchParams({limit:"200"});
+      const params = new URLSearchParams({limit:String(sourcePageSize),offset:String(sourceOffset)});
       if ($("statusFilter").value) params.set("status", $("statusFilter").value);
       if ($("qualityTierFilter").value) params.set("quality_tier", $("qualityTierFilter").value);
       if ($("minScoreFilter").value) params.set("min_score", $("minScoreFilter").value);
@@ -565,12 +569,16 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       rows.sort((a,b) => Number(b.status === "quarantined" || b.last_check_status === "fail") - Number(a.status === "quarantined" || a.last_check_status === "fail") || new Date(b.last_checked_at || 0) - new Date(a.last_checked_at || 0));
       rows.forEach(row => { counts[row.quality_tier || "unrated"] = (counts[row.quality_tier || "unrated"] || 0) + 1; });
       $("qualitySummary").textContent = "当前列表质量分层：优选 " + counts["优选"] + " · 观察 " + counts["观察"] + " · 待复检 " + counts["待复检"] + " · 淘汰 " + counts["淘汰"] + " · 未评分 " + counts.unrated + "。需执行 L2 才能进入优选池。";
-      if (!rows.length) { holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; return; }
-      const table = document.createElement("table");
-      const head = document.createElement("thead");
-      head.innerHTML = "<tr><th><input id='selectAllSources' type='checkbox' aria-label='全选当前列表'></th><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>质量分</th><th>质量层级</th><th>最近检测</th><th>操作</th></tr>";
-      table.appendChild(head);
-      const body = document.createElement("tbody");
+      if (!rows.length) { if (reset) holder.textContent = "暂无来源。可以从上方添加接口或配置地址。"; $("loadMoreSources").style.display = "none"; return; }
+      let table = reset ? document.createElement("table") : holder.querySelector("table");
+      if (!table) table = document.createElement("table");
+      if (reset) {
+        const head = document.createElement("thead");
+        head.innerHTML = "<tr><th><input id='selectAllSources' type='checkbox' aria-label='全选当前列表'></th><th>名称</th><th>类型</th><th class='hide-mobile'>地址</th><th>状态</th><th>质量分</th><th>质量层级</th><th>最近检测</th><th>操作</th></tr>";
+        table.appendChild(head);
+      }
+      let body = table.querySelector("tbody");
+      if (!body) { body = document.createElement("tbody"); table.appendChild(body); }
       for (const row of rows) {
         const tr = document.createElement("tr");
         const selectCell = document.createElement("td");
@@ -627,10 +635,16 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         }
         tr.appendChild(action); body.appendChild(tr);
       }
-      table.appendChild(body); holder.className = ""; holder.replaceChildren(table);
-      $("selectAllSources").addEventListener("change", (event) => {
-        holder.querySelectorAll("input[data-source-select]").forEach(box => { box.checked = event.target.checked; });
-      });
+      sourceOffset += rows.length;
+      holder.className = ""; if (reset) holder.replaceChildren(table);
+      $("loadMoreSources").style.display = rows.length === sourcePageSize ? "block" : "none";
+      const selectAll = $("selectAllSources");
+      if (selectAll && !selectAll.dataset.bound) {
+        selectAll.dataset.bound = "1";
+        selectAll.addEventListener("change", (event) => {
+          holder.querySelectorAll("input[data-source-select]").forEach(box => { box.checked = event.target.checked; });
+        });
+      }
     } catch (error) {
       holder.className = "empty"; holder.textContent = error.message + "。点击右上角“设置管理员令牌”。";
     }
