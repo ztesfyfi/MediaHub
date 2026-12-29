@@ -304,6 +304,7 @@ def quality_summary(db: Session = Depends(get_db)) -> dict:
         "discovery_candidate": int(db.scalar(select(func.count(Source.id)).where(Source.status == "candidate")) or 0),
         "preferred": int(counts.get("优选", 0)),
         "active_output": int(db.scalar(select(func.count(Source.id)).where(Source.status == "active")) or 0),
+        "quarantined": int(db.scalar(select(func.count(Source.id)).where(Source.status == "quarantined")) or 0),
         "target_output": 50,
         "unrated": int(counts.get("unrated", 0)),
         "tiers": counts,
