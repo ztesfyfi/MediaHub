@@ -272,6 +272,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       $("subscriptionUrl").textContent = fullUrl;
       $("publishSubscriptionUrl").textContent = fullUrl;
       $("publishPreflight").textContent = "本次预计发布 " + publish.eligible_count + " 个已通过 L2 的站点；最近 L1 失败 " + publish.recent_l1_failures + " 个。";
+      $("publishPreflight").className = publish.recent_l1_failures > 0 ? "notice tier-failed" : "muted";
       $("dashboardNotice").textContent = "自动检测：每 " + scheduler.interval_hours + " 小时执行一轮；当前批次上限 " + scheduler.limit + "。";
     } catch (error) {
       $("dashboardNotice").textContent = "状态读取失败：" + error.message;
@@ -741,9 +742,16 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     }catch(error){holder.className="empty";holder.textContent="发布历史加载失败："+error.message;}
   }
   $("publishCreateButton").addEventListener("click",async()=>{
-    const button=$("publishCreateButton");button.disabled=true;button.textContent="生成中…";
-    try{const result=await api("/api/v1/publish/snapshot",{method:"POST"});$("publishResult").textContent="发布成功：v"+result.version+"，收录 "+result.source_count+" 个站点。";loadPublishSnapshots();loadDashboard();}
-    catch(error){$("publishResult").textContent="发布失败："+error.message;}
+    const button=$("publishCreateButton");
+    try {
+      const status=await api("/api/v1/publish/status");
+      const failedCount=Number(status.recent_l1_failures || 0);
+      if(failedCount>0 && !window.confirm("检测到 "+failedCount+" 个最近 L1 失败的站点。它们不会进入本次健康发布快照，仍要继续发布吗？"))return;
+      button.disabled=true;button.textContent="生成中…";
+      const result=await api("/api/v1/publish/snapshot",{method:"POST"});
+      $("publishResult").textContent="发布成功：v"+result.version+"，收录 "+result.source_count+" 个站点。";
+      loadPublishSnapshots();loadDashboard();
+    } catch(error){$("publishResult").textContent="发布失败："+error.message;}
     finally{button.disabled=false;button.textContent="一键生成并发布最新快照";}
   });
   $("publishRefreshButton").addEventListener("click",loadPublishSnapshots);
