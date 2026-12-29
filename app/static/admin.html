@@ -632,6 +632,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         for (const value of [row.name,row.source_type,row.url,row.status, row.quality_score == null ? "—" : String(row.quality_score), row.quality_tier || "未评分"]) {
           const td = document.createElement("td"); td.textContent = value || "—";
           if (value === row.url) td.className = "hide-mobile";
+          if (row.quality_score != null && value === String(row.quality_score)) td.className = row.quality_score >= 80 ? "tier-preferred" : row.quality_score >= 60 ? "tier-watch" : "tier-failed";
           if (value === "优选") td.className = "tier-preferred";
           if (value === "观察" || value === "待复检") td.className = "tier-watch";
           if (value === "淘汰" || row.status === "quarantined" && value === row.status) td.className = "tier-failed";
