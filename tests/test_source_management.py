@@ -64,6 +64,23 @@ def test_source_filters_by_quality_score_and_latest_check(client):
     assert [item["id"] for item in response.json()] == [preferred]
 
 
+def test_source_list_prioritizes_quarantined_then_latest_failed(client):
+    ordinary = add_source("ordinary-order", status="candidate")
+    failed = add_source("failed-order", status="candidate")
+    quarantined = add_source("quarantined-order", status="quarantined")
+    with db_module.SessionLocal() as db:
+        db.add(SourceCheck(
+            source_id=failed, level="L1", status="fail", response_ms=9000,
+            site_count=0, searchable=False,
+        ))
+        db.commit()
+
+    response = client.get("/api/v1/sources", headers=H)
+    assert response.status_code == 200
+    ids = [item["id"] for item in response.json()]
+    assert ids.index(quarantined) < ids.index(failed) < ids.index(ordinary)
+
+
 def test_bulk_enable_and_quarantine(client):
     disabled = add_source("disabled", status="disabled", enabled=False)
     active = add_source("active", status="active", enabled=True)
