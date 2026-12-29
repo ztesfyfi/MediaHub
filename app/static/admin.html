@@ -42,7 +42,7 @@
   </header>
 
   <section class="panel" id="dashboardPanel">
-    <div class="top"><div><h2>运行状态</h2><div class="muted">发布版本、来源质量与自动检测概况</div></div><button id="dashboardRefresh" class="secondary" type="button" style="width:auto">刷新状态</button></div>
+    <div class="top"><div><h2>运行状态</h2><div class="muted">发布版本、来源质量与自动检测概况</div></div><div class="toolbar"><span id="authStatus" class="chip">未登录</span><button id="dashboardRefresh" class="secondary" type="button" style="width:auto">刷新状态</button></div></div>
     <div class="dashboard">
       <div class="stat"><small>当前发布版本</small><strong id="dashVersion">—</strong><small id="dashPublishedAt">尚无发布快照</small></div>
       <div class="stat"><small>优选来源</small><strong id="dashPreferred">—</strong></div>
@@ -259,6 +259,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         api("/api/v1/publish/status"), api("/api/v1/sources/quality/summary"),
         api("/api/v1/scheduler"), api("/api/v1/tasks")
       ]);
+      $("authStatus").textContent = "已登录";
       $("dashVersion").textContent = publish.version == null ? "未发布" : "v" + publish.version;
       $("dashPublishedAt").textContent = publish.created_at ? "发布时间：" + new Date(publish.created_at).toLocaleString() : "尚无发布快照";
       $("dashPreferred").textContent = quality.preferred ?? quality.tiers?.["优选"] ?? 0;
@@ -275,6 +276,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       $("publishPreflight").className = publish.recent_l1_failures > 0 ? "notice tier-failed" : "muted";
       $("dashboardNotice").textContent = "自动检测：每 " + scheduler.interval_hours + " 小时执行一轮；当前批次上限 " + scheduler.limit + "。";
     } catch (error) {
+      $("authStatus").textContent = "未登录 / 认证失败";
       $("dashboardNotice").textContent = "状态读取失败：" + error.message;
     }
   }
