@@ -122,9 +122,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 管理员生成快照：
 `POST /api/v1/publish/snapshot`（需 `X-Admin-Token`）。
 
-只发布同时满足以下条件的来源：已启用、状态为 `active`、质量层级为“优选”、评分不低于 80。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
+发布准入以提取后的 `SiteEndpoint` 为准：`status=healthy`、`api_kind=url`、`searchable=true` 且 `site_type` 为 `0` 或 `1`。Spider/JAR/JS 等插件节点不会进入 TVBox JSON。当前发布条件**不直接检查**上游 `Source.status`、`Source.enabled`、质量层级或评分；来源评分用于来源池质量管理，不是此发布接口的准入门槛。L2 站点探测成功会把端点标记为 `healthy`，因此正常流程下只有完成 L2 搜索验证的 URL 端点可发布。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
 
 - `GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`：TVBox 订阅固定地址，公开读取最新快照。
+- `GET /api/v1/publish/preview`：预览当前准入规则筛选出的站点（最多返回 50 条示例），与实际快照使用同一套筛选逻辑（管理员）。
 - `GET /api/v1/publish/snapshots`：查看历史快照（管理员）。
 - `POST /api/v1/publish/rollback/{snapshot_id}`：从历史快照创建一个新的回滚版本（管理员）。
 
