@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -286,8 +287,8 @@ def test_catalog_search_cancels_pending_sites_at_total_timeout(client, monkeypat
 
     async def slow_fetch(url):
         try:
-            await __import__("asyncio").sleep(1)
-        except __import__("asyncio").CancelledError:
+            await asyncio.sleep(1)
+        except asyncio.CancelledError:
             cancelled.append(url)
             raise
 
