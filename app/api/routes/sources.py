@@ -191,6 +191,8 @@ def import_sources_from_text(
 
 @router.post("/bulk-action")
 def bulk_source_action(payload: SourceBulkActionRequest, db: Session = Depends(get_db)) -> dict:
+    if tasks.has_active_probe():
+        raise HTTPException(status_code=409, detail="批量检测正在执行，请等待完成后再批量修改来源")
     sources = list(db.scalars(select(Source).where(Source.id.in_(payload.ids))).all())
     found = {source.id for source in sources}
     missing = sorted(set(payload.ids) - found)
@@ -248,6 +250,8 @@ async def probe_single_source(
     db: Session = Depends(get_db),
 ) -> ProbeResult:
     """对单个来源执行可用性检测并记录结果。"""
+    if tasks.has_active_probe():
+        raise HTTPException(status_code=409, detail="批量检测正在执行，暂不能启动单源检测")
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="来源不存在")
@@ -266,6 +270,8 @@ async def probe_all_sources(
     处理进度与逐条日志可通过 /api/v1/tasks/{task_id} 轮询查看，
     也会实时写入服务日志（docker logs 可见）。
     """
+    if tasks.has_active_probe():
+        raise HTTPException(status_code=409, detail="已有来源检测任务正在执行")
     task = tasks.create(kind="probe-all", total=0)
     tasks.log(task, f"已提交批量检测任务（等级 {level}，上限 {limit}）")
     tasks.spawn(run_probe_all(task, level, limit))
