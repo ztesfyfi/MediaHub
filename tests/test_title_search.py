@@ -195,3 +195,22 @@ def test_homepage_opens_title_search(client):
     system = client.get("/api/v1/system")
     assert system.status_code == 200
     assert system.json()["search"] == "/"
+
+
+
+def test_provider_result_urls_reject_private_network_targets():
+    from app.api.routes.detail import _safe_url
+    from app.services.search_aggregator import normalize_items
+
+    items = normalize_items({
+        "items": [{
+            "title": "测试片",
+            "detail_id": "1",
+            "poster": "http://192.168.1.10/poster.jpg",
+            "resource": {"share_url": "http://10.0.0.8/share/abc"},
+        }]
+    }, source_id=1, source_name="provider", runtime="python")
+    assert items[0]["poster"] is None
+    assert items[0]["resource"] == {}
+    assert _safe_url("http://127.0.0.1:8080/private.m3u8") is None
+    assert _safe_url("https://example.com/public.m3u8") == "https://example.com/public.m3u8"
