@@ -1,7 +1,16 @@
 from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version as distribution_version
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _package_version() -> str:
+    """Read the installed distribution version; pyproject.toml remains canonical."""
+    try:
+        return distribution_version("mediahub")
+    except PackageNotFoundError:
+        return "unknown"
 
 
 class Settings(BaseSettings):
@@ -13,7 +22,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "MediaHub"
-    version: str = "0.9.0"
+    version: str = Field(default_factory=_package_version)
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
     providers_dir: str = "/providers"
