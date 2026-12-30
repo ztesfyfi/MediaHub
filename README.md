@@ -242,7 +242,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 ## 管理 API
 
-所有管理接口需要请求头 `X-Admin-Token`。
+所有管理接口需要请求头 `X-Admin-Token`。旧版 `MEDIAHUB_ADMIN_TOKEN` 继续作为完整管理员凭据；也可由管理员创建独立用户令牌，实现按角色授权。
 
 - `GET /api/v1/sources`：来源列表（含 `last_check_status` 最近检测状态）
 - `POST /api/v1/sources`：新增来源
@@ -261,6 +261,13 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - `GET /api/v1/logs?limit=200`：近期服务端处理日志
 - `POST /api/v1/admin/security/token/rotate`：在线轮换管理员令牌（可传 `grace_seconds`，0–300）
 - `GET /api/v1/admin/security/audit?limit=100`：查询管理员操作审计日志（最多 500 条）
+- `GET /api/v1/admin/users`：管理员查看独立 API 用户
+- `POST /api/v1/admin/users`：创建用户（`username`、`role`），创建响应中的 `api_token` 只显示一次
+- `PATCH /api/v1/admin/users/{id}/role`：调整用户角色
+- `POST /api/v1/admin/users/{id}/token/rotate`：立即轮换用户令牌，旧令牌失效
+- `POST /api/v1/admin/users/{id}/revoke`：立即停用用户
+- 角色：`admin`（全部权限）、`operator`（来源/站点/导入/任务/UC 资源运维）、`publisher`（只读 + 发布/回滚）、`viewer`（只读）
+- 用户令牌只以 SHA-256 哈希形式存储；至少保留一个启用的管理员账号。
 - `GET /health/live`：进程存活检查
 - `GET /health/ready`：数据库就绪检查
 
