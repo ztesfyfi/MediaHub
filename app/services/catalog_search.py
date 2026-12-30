@@ -314,11 +314,12 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
     fallback_types = ("cms_xml", "cms_json") if endpoint_rows else (
         "cms_xml", "cms_json", "tvbox_config"
     )
+    fallback_statuses = ("active",) if endpoint_rows else ("active", "candidate")
     rows = list(db.scalars(
         select(Source)
         .where(
             Source.enabled.is_(True),
-            Source.status.in_(("active", "candidate")),
+            Source.status.in_(fallback_statuses),
             Source.source_type.in_(fallback_types),
             ~Source.id.in_(select(SourceSiteLink.source_id)),
         )
