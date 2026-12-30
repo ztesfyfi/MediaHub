@@ -77,6 +77,7 @@ def test_task_logs_are_persisted_in_batches_and_flushed_on_finish(monkeypatch):
     manager = TaskManager()
     persisted = []
     monkeypatch.setattr(manager, "_persist", lambda task: persisted.append((task.status, list(task.logs))))
+    monkeypatch.setattr(manager, "_trim_persisted", lambda: None)
     task = manager.create("probe-all", total=25)
     persisted.clear()
     for index in range(19):
