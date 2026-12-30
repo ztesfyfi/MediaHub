@@ -298,3 +298,33 @@ def test_catalog_search_cancels_pending_sites_at_total_timeout(client, monkeypat
     assert response.json()["failed_count"] == 1
     assert "超过" in response.json()["failures"][0]["error"]
     assert cancelled
+
+
+
+def test_tvbox_cache_invalidates_when_source_url_changes(client, monkeypatch):
+    import asyncio
+    from app.models import Source
+
+    source_id = _add_source(client, "可变配置", "tvbox_config", "https://old.example.com/tvbox.json")
+
+    async def fake_fetch(url):
+        host = "old-site.example.com" if "old.example.com" in url else "new-site.example.com"
+        return {
+            "status_code": 200,
+            "content": json.dumps({"sites": [{
+                "key": "cms", "name": "CMS", "type": 1,
+                "api": f"https://{host}/api",
+            }]}),
+            "final_url": url,
+        }
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", fake_fetch)
+    with db_module.SessionLocal() as db:
+        first = asyncio.run(catalog_module.expand_searchable_sites(db))
+        assert first[0]["api"] == "https://old-site.example.com/api"
+        source = db.get(Source, source_id)
+        source.url = "https://new.example.com/tvbox.json"
+        db.commit()
+        db.expire_all()
+        second = asyncio.run(catalog_module.expand_searchable_sites(db))
+        assert second[0]["api"] == "https://new-site.example.com/api"
