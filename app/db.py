@@ -1,7 +1,9 @@
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -45,6 +47,7 @@ def checkpoint_sqlite(mode: str = "TRUNCATE") -> tuple[int, int, int] | None:
         row = connection.exec_driver_sql(f"PRAGMA wal_checkpoint({normalized})").one()
         return int(row[0]), int(row[1]), int(row[2])
 
+
 SessionLocal = sessionmaker(
     bind=engine,
     class_=Session,
@@ -54,44 +57,109 @@ SessionLocal = sessionmaker(
 )
 
 
+def _alembic_config() -> Config:
+    project_root = Path(__file__).resolve().parent.parent
+    config = Config(str(project_root / "alembic.ini"))
+    config.set_main_option("script_location", str(project_root / "migrations"))
+    database_url = engine.url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
+    return config
+
+
+def _schema_gaps(allowed_missing_tables: set[str] | None = None) -> list[str]:
+    """Validate legacy create_all databases before adopting them into Alembic."""
+    allowed_missing_tables = allowed_missing_tables or set()
+    inspector = inspect(engine)
+    actual_tables = set(inspector.get_table_names())
+    gaps: list[str] = []
+    latest_tables = {
+        "admin_users",
+        "site_endpoints",
+        "source_site_links",
+        "site_endpoint_checks",
+    }
+
+    for table_name, table in Base.metadata.tables.items():
+        if table_name not in actual_tables:
+            if table_name not in allowed_missing_tables:
+                gaps.append(f"缺少数据表 {table_name}")
+            continue
+
+        actual_columns = {column["name"] for column in inspector.get_columns(table_name)}
+        missing_columns = sorted(column.name for column in table.columns if column.name not in actual_columns)
+        if missing_columns:
+            gaps.append(f"{table_name} 缺少字段：{', '.join(missing_columns)}")
+
+        # The final two migrations repair indexes on their own tables. For all
+        # older tables, require the legacy schema to be complete before stamping.
+        if table_name not in latest_tables:
+            actual_indexes = {item["name"] for item in inspector.get_indexes(table_name)}
+            missing_indexes = sorted(
+                index.name for index in table.indexes
+                if index.name and index.name not in actual_indexes
+            )
+            if missing_indexes:
+                gaps.append(f"{table_name} 缺少索引：{', '.join(missing_indexes)}")
+
+    return gaps
+
+
 def init_db() -> None:
-    from app import models  # noqa: F401
+    """Upgrade the database exclusively through Alembic.
 
-    if settings.database_url.startswith("sqlite:///"):
-        database_path = settings.database_url.removeprefix("sqlite:///")
-        if database_path != ":memory:":
-            Path(database_path).parent.mkdir(parents=True, exist_ok=True)
+    Databases created by older MediaHub builds used create_all at startup. They
+    are adopted once only after their pre-Alembic schema is checked; missing
+    tables introduced by the latest migrations are then created by Alembic.
+    """
+    from app import models  # noqa: F401 - register all ORM tables
 
-    if settings.database_url.startswith("sqlite"):
+    if engine.url.database and engine.dialect.name == "sqlite" and engine.url.database != ":memory:":
+        Path(engine.url.database).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
+
+    if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode=WAL")
 
-    Base.metadata.create_all(bind=engine)
+    config = _alembic_config()
+    table_names = set(inspect(engine).get_table_names())
+    app_tables = table_names - {"alembic_version"} - {
+        name for name in table_names if name.startswith("sqlite_")
+    }
 
-    # Additive SQLite upgrade for existing NAS volumes.
-    if settings.database_url.startswith("sqlite"):
-        additions = {
-            "sources": {
-                "quality_score": "INTEGER",
-                "quality_tier": "VARCHAR(20) NOT NULL DEFAULT 'unrated'",
-                "duplicate_of": "INTEGER",
-                "content_fingerprint": "VARCHAR(64)",
-            },
-            "source_checks": {
-                "site_count": "INTEGER NOT NULL DEFAULT 0",
-                "searchable": "BOOLEAN",
-                "detected_type": "VARCHAR(32)",
-            },
+    if "alembic_version" in table_names:
+        command.upgrade(config, "head")
+    elif not app_tables:
+        command.upgrade(config, "head")
+    else:
+        # Legacy application builds had all older tables already created.
+        # Only AdminUser and the endpoint pool are allowed to be absent here.
+        latest_tables = {
+            "admin_users",
+            "site_endpoints",
+            "source_site_links",
+            "site_endpoint_checks",
         }
-        with engine.begin() as connection:
-            for table, columns in additions.items():
-                present = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
-                for column, ddl in columns.items():
-                    if column not in present:
-                        connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
-            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_quality_score ON sources (quality_score)")
-            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_quality_tier ON sources (quality_tier)")
-            connection.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_sources_content_fingerprint ON sources (content_fingerprint)")
+        gaps = _schema_gaps(allowed_missing_tables=latest_tables)
+        if gaps:
+            raise RuntimeError(
+                "检测到无法安全自动接管的旧数据库结构；已停止启动且未修改数据。"
+                "请先备份数据库，再按迁移说明修复结构："
+                + "；".join(gaps[:20])
+            )
+
+        latest_missing = latest_tables - table_names
+        if latest_missing:
+            # The latest migration files are idempotent for these tables/indexes.
+            command.stamp(config, "c9d4e7a1b203")
+            command.upgrade(config, "head")
+        else:
+            command.stamp(config, "head")
+
+    final_gaps = _schema_gaps()
+    if final_gaps:
+        raise RuntimeError(
+            "Alembic upgrade 后数据库结构仍不完整：" + "；".join(final_gaps[:20])
+        )
 
 
 def get_db() -> Generator[Session, None, None]:
