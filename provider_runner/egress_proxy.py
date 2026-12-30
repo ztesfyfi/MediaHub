@@ -150,11 +150,32 @@ async def _handle(
         except (UnicodeDecodeError, ValueError):
             await _reply(writer, 400, "Bad Request")
             return
+        if (
+            not method
+            or not method.isascii()
+            or not method.replace("-", "").isalnum()
+            or version not in {"HTTP/1.0", "HTTP/1.1"}
+        ):
+            await _reply(writer, 400, "Bad Request")
+            return
 
         if method.upper() == "CONNECT":
-            parsed = urlsplit("//" + target)
-            host = _normalise_host(parsed.hostname or "")
-            port = parsed.port or 443
+            try:
+                parsed = urlsplit("//" + target)
+                host = _normalise_host(parsed.hostname or "")
+                port = parsed.port or 443
+            except ValueError:
+                await _reply(writer, 400, "Bad Request")
+                return
+            if (
+                parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+            ):
+                await _reply(writer, 400, "Bad Request")
+                return
             if port != 443 or not _allowed_host(host, rules):
                 await _reply(writer, 403, "Forbidden")
                 return
