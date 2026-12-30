@@ -10,17 +10,22 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app import db as db_module
-from app.models import AdminTokenState
+from app.models import AdminTokenState, AdminUser
 
-# Authentication failure throttling is process-local and intended for single-instance NAS use.
 _WINDOW_SECONDS = 15 * 60
 _MAX_FAILURES = 5
 _lock = threading.Lock()
 _failures: Dict[str, Tuple[int, float]] = {}
 
+ROLE_PERMISSIONS = {
+    "admin": {"*"},
+    "operator": {"read", "sources:write", "sites:write", "imports:write", "tasks:write", "shares:write"},
+    "publisher": {"read", "publish:write"},
+    "viewer": {"read"},
+}
+
 
 def _client_key(request: Request) -> str:
-    # Only trust forwarded headers when the reverse proxy is configured as a trusted boundary.
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded:
         return forwarded.split(",", 1)[0].strip()[:64]
@@ -57,62 +62,80 @@ def _digest_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _token_matches(token: str) -> tuple[bool, bool]:
-    """Return (accepted, is_current); DB hashes take precedence after first rotation."""
+def _authenticate(token: str) -> dict | None:
+    """Resolve an individual user token first, then the legacy shared admin token."""
+    digest = _digest_token(token)
     with db_module.SessionLocal() as db:
+        user = db.scalar(select(AdminUser).where(AdminUser.token_hash == digest, AdminUser.is_active.is_(True)))
+        if user is not None:
+            return {"username": user.username, "role": user.role, "user_id": user.id, "legacy": False, "current": True}
         state = db.scalar(select(AdminTokenState).where(AdminTokenState.id == 1))
         if state is None:
             expected = settings.admin_token
             accepted = bool(expected) and secrets.compare_digest(token, expected)
-            return accepted, accepted
-        digest = _digest_token(token)
+            return {"username": "legacy-admin", "role": "admin", "user_id": None, "legacy": True, "current": accepted} if accepted else None
         current = secrets.compare_digest(digest, state.active_token_hash)
         if current:
-            return True, True
+            return {"username": "legacy-admin", "role": "admin", "user_id": None, "legacy": True, "current": True}
         previous_hash = state.previous_token_hash
         valid_until = state.previous_valid_until
-        if not previous_hash or valid_until is None:
-            return False, False
-        if valid_until.tzinfo is None:
-            valid_until = valid_until.replace(tzinfo=timezone.utc)
-        previous_valid = datetime.now(timezone.utc) <= valid_until
-        previous = previous_valid and secrets.compare_digest(digest, previous_hash)
-        return previous, False
+        if previous_hash and valid_until:
+            if valid_until.tzinfo is None:
+                valid_until = valid_until.replace(tzinfo=timezone.utc)
+            previous = datetime.now(timezone.utc) <= valid_until and secrets.compare_digest(digest, previous_hash)
+            if previous:
+                return {"username": "legacy-admin", "role": "admin", "user_id": None, "legacy": True, "current": False}
+    return None
+
+
+def _permission_for(request: Request) -> str:
+    path, method = request.url.path, request.method.upper()
+    if path.startswith("/api/v1/admin/security"):
+        return "admin"
+    if path.startswith("/api/v1/publish"):
+        return "publish:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/providers"):
+        return "admin" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/sources"):
+        return "sources:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/site-endpoints"):
+        return "sites:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/imports"):
+        return "imports:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/tasks") or path in {"/api/v1/logs", "/api/v1/scheduler"}:
+        return "tasks:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    if path.startswith("/api/v1/uc/shares"):
+        return "shares:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
+    return "read"
 
 
 def require_admin(
     request: Request,
     x_admin_token: str | None = Header(default=None, alias="X-Admin-Token"),
 ) -> None:
+    """Backward-compatible dependency name; enforces the permission required by the route."""
     key = _client_key(request)
     request.state.admin_authenticated = False
     request.state.admin_token_current = False
+    request.state.admin_user = None
     if _is_throttled(key):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="认证失败次数过多，请 15 分钟后再试",
-        )
-
-    if not settings.admin_token and not x_admin_token:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="管理员令牌尚未配置，请设置 MEDIAHUB_ADMIN_TOKEN",
-        )
-    accepted = False
-    is_current = False
-    if x_admin_token:
-        try:
-            accepted, is_current = _token_matches(x_admin_token)
-        except Exception:
-            # Fail closed if token state cannot be read.
-            accepted = False
-    if not accepted:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="认证失败次数过多，请 15 分钟后再试")
+    if not x_admin_token:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE if not settings.admin_token else status.HTTP_401_UNAUTHORIZED,
+                            detail="请提供 X-Admin-Token")
+    try:
+        identity = _authenticate(x_admin_token)
+    except Exception:
+        identity = None
+    if identity is None:
         _record_failure(key)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="管理员令牌无效",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="令牌无效或用户已停用",
+                            headers={"WWW-Authenticate": "Bearer"})
     _clear_failures(key)
     request.state.admin_authenticated = True
-    request.state.admin_token_current = is_current
+    request.state.admin_token_current = bool(identity["legacy"] and identity["current"])
+    request.state.admin_user = identity
+    required = _permission_for(request)
+    permissions = ROLE_PERMISSIONS.get(identity["role"], set())
+    if "*" not in permissions and required not in permissions:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"当前角色无权执行此操作，需要权限：{required}")
