@@ -1,7 +1,7 @@
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version as distribution_version
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +37,21 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # 生产环境默认关闭 /docs 与 /openapi.json，可通过环境变量显式开启
     enable_api_docs: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_separate_credentials(self) -> "Settings":
+        configured = [
+            self.admin_token,
+            self.publish_token,
+            self.provider_runner_token,
+        ]
+        nonempty = [token for token in configured if token]
+        if len(nonempty) != len(set(nonempty)):
+            raise ValueError(
+                "MEDIAHUB_ADMIN_TOKEN、MEDIAHUB_PUBLISH_TOKEN 与 "
+                "MEDIAHUB_PROVIDER_RUNNER_TOKEN 必须使用互不相同的值"
+            )
+        return self
 
     @property
     def is_production(self) -> bool:
