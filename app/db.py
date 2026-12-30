@@ -1,5 +1,8 @@
 from collections.abc import Generator
 from pathlib import Path
+import logging
+import threading
+import time
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -22,6 +25,46 @@ engine = create_engine(
     connect_args=sqlite_options,
     pool_pre_ping=True,
 )
+
+# SQLite permits only one writer. Serialize ORM commits inside this process so
+# background probes, admin bulk actions, task persistence and publish snapshots
+# do not contend unpredictably for the same write lock.
+_SQLITE_COMMIT_LOCK = threading.RLock()
+_sqlite_logger = logging.getLogger("mediahub.sqlite")
+
+
+def _acquire_sqlite_commit_lock(session: Session) -> None:
+    if not settings.database_url.startswith("sqlite"):
+        return
+    if session.info.get("_sqlite_commit_lock_held"):
+        return
+    started = time.monotonic()
+    _SQLITE_COMMIT_LOCK.acquire()
+    session.info["_sqlite_commit_lock_held"] = True
+    waited_ms = (time.monotonic() - started) * 1000
+    if waited_ms >= 250:
+        _sqlite_logger.warning("SQLite 写入锁等待 %.0fms", waited_ms)
+
+
+def _release_sqlite_commit_lock(session: Session) -> None:
+    if session.info.pop("_sqlite_commit_lock_held", False):
+        _SQLITE_COMMIT_LOCK.release()
+
+
+@event.listens_for(Session, "before_commit")
+def _serialize_sqlite_commit(session: Session) -> None:
+    _acquire_sqlite_commit_lock(session)
+
+
+@event.listens_for(Session, "after_commit")
+def _release_sqlite_commit(session: Session) -> None:
+    _release_sqlite_commit_lock(session)
+
+
+@event.listens_for(Session, "after_rollback")
+def _release_sqlite_rollback(session: Session) -> None:
+    _release_sqlite_commit_lock(session)
+
 
 if settings.database_url.startswith("sqlite"):
 
