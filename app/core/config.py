@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     provider_runner_token: str = ""
     admin_token: str = ""
     publish_token: str = ""
+    trusted_proxies: str = ""
     auto_probe_enabled: bool = True
     auto_probe_interval_hours: int = Field(default=12, ge=1, le=168)
     auto_probe_limit: int = Field(default=200, ge=1, le=5000)
