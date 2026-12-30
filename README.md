@@ -151,7 +151,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 
 MediaHub 使用 GHCR 镜像部署。容器默认以 UID/GID 10001 非 root 运行；Compose 再启用只读根文件系统、丢弃全部 Linux capabilities、禁止提权，并只给 /data 持久化卷和 /tmp 临时文件系统写权限。
 
-\`\`\`yaml
+```yaml
 services:
   mediahub:
     image: ghcr.io/ztesfyfi/mediahub:latest
@@ -167,12 +167,12 @@ services:
       MEDIAHUB_APP_NAME: MediaHub
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: \${MEDIAHUB_ADMIN_TOKEN:?请设置强随机管理员令牌}
-      MEDIAHUB_PUBLISH_TOKEN: \${MEDIAHUB_PUBLISH_TOKEN:-}
+      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请设置强随机管理员令牌}
+      MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
       MEDIAHUB_LOG_LEVEL: INFO
     ports:
       # 默认仅监听本机；若需 NAS 局域网直连，改为 NAS 的固定内网 IP。
-      - "\${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
+      - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
     volumes:
       - mediahub_data:/data
     healthcheck:
@@ -190,22 +190,22 @@ services:
 
 volumes:
   mediahub_data:
-\`\`\`
+```
 
 在 Compose 项目目录创建 .env，至少设置管理员令牌：
 
-\`\`\`bash
+```bash
 openssl rand -hex 32
-\`\`\`
+```
 
 将输出写入 .env：
 
-\`\`\`dotenv
+```dotenv
 MEDIAHUB_ADMIN_TOKEN=替换为上一步生成的随机值
 MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
 # 仅经本机反向代理/隧道访问时保持默认；局域网直连时填写 NAS 固定内网 IP。
 MEDIAHUB_BIND_ADDRESS=127.0.0.1
-\`\`\`
+```
 
 部署步骤：
 1. 飞牛「Docker」→「项目」→「新增项目」。
