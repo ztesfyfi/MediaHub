@@ -122,7 +122,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 管理员生成快照：
 `POST /api/v1/publish/snapshot`（需 `X-Admin-Token`）。
 
-只发布同时满足以下条件的来源：已启用、状态为 `active`、质量层级为“优选”、评分不低于 80。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
+发布规则以独立站点节点池为准：仅发布 `SiteEndpoint` 中状态为 `healthy`、类型为 HTTP URL（`api_kind=url`）、已通过 L2 搜索验证（`searchable=true`）且 TVBox 类型为 0 或 1 的节点。来源的 `active` 状态、质量层级和评分用于来源管理与排序，不直接决定 HTTP 节点是否进入发布快照。生成的快照为不可变版本，后续节点状态变化不会修改已发布版本。
 
 - `GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`：TVBox 订阅固定地址，公开读取最新快照。
 - `GET /api/v1/publish/snapshots`：查看历史快照（管理员）。
@@ -326,7 +326,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 TVBox 的 HTTP CMS 节点订阅与 Provider 插件运行时配置分开发布，避免把 JAR/Python 插件误当成普通 CMS API：
 
-- TVBox HTTP CMS 节点：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`，只包含 L2 验证 healthy 的 JSON/XML 节点。
+- TVBox HTTP CMS 节点：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`，只包含 `SiteEndpoint` 节点池中 L2 验证为 `healthy`、`searchable=true` 的 JSON/XML HTTP 节点（类型 0/1）。
 - Java Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/jar.json`。
 - Python Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/python.json`。
 - Profile 只列出指定 runtime 中已验证、已启用、来源 active 的产物；不会从另一种 runtime 补位。
