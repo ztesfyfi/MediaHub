@@ -944,7 +944,8 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       await loadRbacUsers();
     } catch(error) { $("rbacNotice").textContent="创建失败："+error.message; }
   });
-\n  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadPublishStatus(); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
+
+  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadPublishStatus(); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
