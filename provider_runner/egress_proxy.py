@@ -52,6 +52,17 @@ def _allowed_domains() -> list[str]:
     ]
 
 
+def _validated_addresses(infos: list[tuple]) -> list[tuple]:
+    """Validate every DNS answer and return unique, pinned socket addresses."""
+    unique = {}
+    for family, socktype, proto, _, sockaddr in infos:
+        address = ipaddress.ip_address(sockaddr[0])
+        if not address.is_global:
+            raise PermissionError("destination resolved to a non-public IP")
+        unique[(family, socktype, proto, sockaddr)] = (family, socktype, proto, sockaddr)
+    return list(unique.values())
+
+
 async def _connect_public(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
     loop = asyncio.get_running_loop()
     infos = await asyncio.wait_for(
@@ -61,17 +72,11 @@ async def _connect_public(host: str, port: int) -> tuple[asyncio.StreamReader, a
     if not infos:
         raise OSError("destination did not resolve")
 
-    # Reject the entire DNS answer if any record is non-global. Connect using
-    # the exact validated sockaddr so the OS cannot perform a second lookup.
-    unique = {}
-    for family, socktype, proto, _, sockaddr in infos:
-        address = ipaddress.ip_address(sockaddr[0])
-        if not address.is_global:
-            raise PermissionError("destination resolved to a non-public IP")
-        unique[(family, socktype, proto, sockaddr)] = (family, socktype, proto, sockaddr)
-
+    # Reject mixed public/private DNS answers and connect to the exact
+    # validated sockaddr so the OS cannot perform a second lookup.
+    addresses = _validated_addresses(infos)
     last_error: OSError | None = None
-    for family, socktype, proto, sockaddr in unique.values():
+    for family, socktype, proto, sockaddr in addresses:
         sock = socket.socket(family, socktype, proto)
         sock.setblocking(False)
         try:
@@ -88,9 +93,11 @@ async def _connect_public(host: str, port: int) -> tuple[asyncio.StreamReader, a
 
 async def _reply(writer: asyncio.StreamWriter, status: int, reason: str) -> None:
     writer.write(
-        f"HTTP/1.1 {status} {reason}\r\n"
-        "Connection: close\r\n"
-        "Content-Length: 0\r\n\r\n".encode("ascii")
+        (
+            f"HTTP/1.1 {status} {reason}\r\n"
+            "Connection: close\r\n"
+            "Content-Length: 0\r\n\r\n"
+        ).encode("ascii")
     )
     await writer.drain()
 
