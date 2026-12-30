@@ -54,6 +54,12 @@ services:
     environment:
       PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
       PROVIDER_RUNNER_ROOT: /providers
+      HTTP_PROXY: http://provider-egress-gateway:3128
+      HTTPS_PROXY: http://provider-egress-gateway:3128
+      http_proxy: http://provider-egress-gateway:3128
+      https_proxy: http://provider-egress-gateway:3128
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
     user: "10002:10002"
     read_only: true
     tmpfs:
@@ -74,6 +80,9 @@ services:
     networks:
       - provider-egress
       - provider-control
+    depends_on:
+      provider-egress-gateway:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -85,6 +94,38 @@ services:
       retries: 3
       start_period: 10s
 
+  provider-egress-gateway:
+    image: ghcr.io/ztesfyfi/mediahub:latest
+    container_name: mediahub-provider-egress
+    restart: unless-stopped
+    command: ["python", "-m", "provider_runner.egress_proxy"]
+    environment:
+      PROVIDER_EGRESS_ALLOWED_DOMAINS: ${PROVIDER_EGRESS_ALLOWED_DOMAINS:-}
+    user: "10002:10002"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 0.25
+    networks:
+      - provider-egress
+      - provider-uplink
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s=socket.create_connection(('127.0.0.1',3128),timeout=2); s.close()"
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
 volumes:
   mediahub_data:
   providers_data:
@@ -95,4 +136,6 @@ networks:
   provider-control:
     internal: true
   provider-egress:
+    internal: true
+  provider-uplink:
     driver: bridge
