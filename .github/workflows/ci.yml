@@ -52,3 +52,32 @@ jobs:
         run: docker build --pull -t mediahub:ci .
       - name: 容器内 Java Runtime 冒烟测试
         run: docker run --rm --entrypoint java mediahub:ci -version
+      - name: Docker Compose 配置校验
+        env:
+          MEDIAHUB_ADMIN_TOKEN: ci-only-token
+        run: docker compose config --quiet
+      - name: 加固容器启动与健康检查
+        run: |
+          docker volume create mediahub-ci-data
+          docker run -d --name mediahub-ci \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --user 10001:10001 \
+            -p 127.0.0.1:18080:8000 \
+            -v mediahub-ci-data:/data \
+            -e MEDIAHUB_ENVIRONMENT=production \
+            -e MEDIAHUB_DATABASE_URL=sqlite:////data/mediahub.db \
+            -e MEDIAHUB_ADMIN_TOKEN=ci-only-token \
+            -e MEDIAHUB_AUTO_PROBE_ENABLED=false \
+            mediahub:ci
+          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/ready; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mediahub-ci
+          exit 1
