@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.models import SiteEndpoint, Source, SourceSiteLink
 from app.services.config_parser import preview_config
 from app.services.remote_fetch import fetch_remote_config
-from app.services.url_safety import UnsafeSourceUrl
+from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 MAX_SITES = 50
 SEARCH_CONCURRENCY = 6
