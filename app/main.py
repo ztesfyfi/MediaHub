@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from sqlalchemy import text
 
+from app.api.routes.admin_security import router as admin_security_router
 from app.api.routes.catalog import router as catalog_router
 from app.api.routes.detail import router as detail_router
 from app.api.routes.imports import router as imports_router
@@ -18,7 +19,9 @@ from app.api.routes.sources import router as sources_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
-from app import db as db_module\nfrom app.db import init_db\nfrom app.models import AdminAuditLog
+from app import db as db_module
+from app.db import init_db
+from app.models import AdminAuditLog
 from app.services.auto_probe import auto_probe_loop, site_endpoint_probe_loop
 from app.services.tasks import process_logs, tasks
 
@@ -67,7 +70,9 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
-app.include_router(sources_router, prefix="/api/v1")\n\nfrom app.api.routes.admin_security import router as admin_security_router\napp.include_router(admin_security_router, prefix="/api/v1")
+app.include_router(sources_router, prefix="/api/v1")
+
+app.include_router(admin_security_router, prefix="/api/v1")
 app.include_router(site_endpoints_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
@@ -78,6 +83,43 @@ app.include_router(search_router, prefix="/api/v1")
 app.include_router(detail_router, prefix="/api/v1")
 app.include_router(catalog_router, prefix="/api/v1")
 
+
+
+_ADMIN_AUDIT_PREFIXES = (
+    "/api/v1/providers",
+    "/api/v1/sources",
+    "/api/v1/site-endpoints",
+    "/api/v1/imports",
+    "/api/v1/tasks",
+    "/api/v1/uc-shares",
+    "/api/v1/publish",
+    "/api/v1/admin/security",
+)
+
+
+@app.middleware("http")
+async def admin_audit_middleware(request, call_next):
+    """Record administrative API attempts without persisting headers or query strings."""
+    response = await call_next(request)
+    path = request.url.path
+    is_admin_route = any(path.startswith(prefix) for prefix in _ADMIN_AUDIT_PREFIXES)
+    has_admin_header = bool(request.headers.get("x-admin-token"))
+    authenticated = bool(getattr(request.state, "admin_authenticated", False))
+    if is_admin_route and (has_admin_header or authenticated or path.startswith("/api/v1/admin/security")):
+        try:
+            with db_module.SessionLocal() as db:
+                db.add(AdminAuditLog(
+                    action=path[:240],
+                    method=request.method[:12],
+                    status_code=response.status_code,
+                    client_ip=request.client.host[:64] if request.client else None,
+                    user_agent=request.headers.get("user-agent", "")[:300] or None,
+                    authenticated=authenticated,
+                ))
+                db.commit()
+        except Exception:
+            logger.exception("管理员审计日志写入失败")
+    return response
 
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
