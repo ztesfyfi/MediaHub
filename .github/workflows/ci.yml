@@ -61,9 +61,12 @@ jobs:
         run: |
           docker network create --internal provider-egress-ci
           docker network create provider-uplink-ci
-          trap 'docker rm -f mediahub-egress-ci >/dev/null 2>&1 || true; docker network rm provider-egress-ci provider-uplink-ci >/dev/null 2>&1 || true' EXIT
+          trap 'docker logs mediahub-egress-ci 2>&1 || true; docker rm -f mediahub-egress-ci >/dev/null 2>&1 || true; docker network rm provider-egress-ci provider-uplink-ci >/dev/null 2>&1 || true' EXIT
+          EGRESS_TEST_IP="$(getent ahostsv4 example.com | awk 'NR == 1 { print $1 }')"
+          test -n "$EGRESS_TEST_IP"
           docker run -d --name mediahub-egress-ci \
             --network provider-uplink-ci \
+            --add-host "example.com:$EGRESS_TEST_IP" \
             --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=16m \
             --cap-drop ALL \
