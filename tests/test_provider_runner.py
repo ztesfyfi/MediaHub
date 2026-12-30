@@ -35,7 +35,7 @@ def test_runner_rejects_artifact_digest_mismatch(monkeypatch, tmp_path):
             "timeout_seconds": 5,
         },
     )
-    assert response.status_code == 404
+    assert response.status_code == 409
 
 
 def test_runner_executes_only_matching_read_only_artifact(monkeypatch, tmp_path):
