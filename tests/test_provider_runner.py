@@ -17,6 +17,9 @@ def test_runner_requires_internal_token(monkeypatch, tmp_path):
 def test_runner_rejects_artifact_digest_mismatch(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "TOKEN", "runner-secret")
     monkeypatch.setattr(runner, "ROOT", tmp_path.resolve())
+    artifact_dir = tmp_path / "1" / "python" / "1.0.0"
+    artifact_dir.mkdir(parents=True)
+    (artifact_dir / "provider.py").write_text("print('x')", encoding="utf-8")
     client = TestClient(runner.app)
     response = client.post(
         "/internal/execute",
