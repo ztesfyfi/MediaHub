@@ -143,6 +143,15 @@ class TaskManager:
             self._trim_persisted()
             return task
 
+    def has_active_probe(self) -> bool:
+        """Whether a manual or scheduled source probe currently owns the source pool."""
+        with self._lock:
+            return any(
+                task.kind in {"probe-all", "auto-probe-L1"}
+                and task.status in {"pending", "running"}
+                for task in self._tasks.values()
+            )
+
     def get(self, task_id: str) -> TaskRecord | None:
         with self._lock:
             return self._tasks.get(task_id)
