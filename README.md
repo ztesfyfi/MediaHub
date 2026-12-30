@@ -190,7 +190,11 @@ openssl rand -hex 32
 - Runner 没有宿主机端口映射，只在 Compose 私有控制网络提供内部执行 API；API 使用独立的 `MEDIAHUB_PROVIDER_RUNNER_TOKEN` 认证。
 - Runner 的只读根文件系统、临时 `/tmp`、默认 Docker seccomp、cap-drop ALL、no-new-privileges、768 MiB 内存、1 CPU、64 PID 上限，与子进程 CPU/文件大小/文件描述符限制共同生效。
 - 单次插件运行最多 60 秒；stdout 2 MiB、stderr 64 KiB；超时或超限会杀死整个进程组。Runner 同时最多执行 2 个 Provider。
-- Provider Runner 通过单独的 bridge 网络访问公开站点；主应用和 Runner 不共享默认网络。**目前没有目的 IP/域名级出站 allowlist**，管理员仍应只启用可信插件，并在 NAS/路由器防火墙上按需限制 Runner 的出站访问。
+- Provider Runner 不再直接接入公网 bridge：它只连接内部 `provider-egress` 网络和内部控制网络；独立的 `provider-egress-gateway` 同时连接内部网络与公网 uplink，作为唯一出站通道。主应用不接入 Provider 出站网络。
+- Runner 子进程的 HTTP/HTTPS 代理环境变量和 Java 代理参数均指向网关；即使 Provider 忽略代理设置，也没有直连公网的网络路由。网关只允许白名单域名的 HTTP/80 与 HTTPS CONNECT/443，不转发 UDP。
+- 在 `.env` 中配置 `PROVIDER_EGRESS_ALLOWED_DOMAINS`，使用逗号分隔的精确域名或 `*.example.com` 子域名规则。**留空时默认拒绝所有 Provider 外网请求**。建议只添加已审查 Provider 实际需要访问的域名，不要使用过宽的通配符。
+- 网关自行解析目标域名，若 DNS 返回结果中包含任何非公网 IP（包括私网、回环、链路本地或保留地址）即拒绝整个请求；连接时使用已校验的 IP 地址，避免 DNS rebinding。IP 字面量、非 80/443 端口和未列入白名单的域名均被拒绝。
+- 网关自身仍有公网 uplink，因此它是一个受域名规则约束的出站边界，而不是对宿主机/容器内核漏洞的绝对沙箱。继续只启用可信 Provider，并建议在 NAS/路由器防火墙上限制网关的出站范围。
 - Runner 容器仍能读取 `providers_data` 卷中的所有 Provider 文件（只读），并非每个插件一个独立容器/UID；它是明显强于主进程内执行的容器隔离边界，但不应视为抵御宿主机内核漏洞的绝对沙箱。
 
 首次升级时，主应用会把旧 `/data/providers` 内容复制到独立 `providers_data` 卷，并保留旧文件作为回滚副本。不要手动删除旧目录，直到确认新 Runner 正常验证并运行原有 Provider。
