@@ -205,8 +205,14 @@ async def _handle(
             if (
                 not separator
                 or not name
-                or name.startswith((b" ", b"\\t"))
-                or any(byte <= 32 or byte >= 127 or byte in b'()<>@,;:\\"/[]?={}\\t' for byte in name)
+                or not name.isascii()
+                or not all(
+                    48 <= byte <= 57
+                    or 65 <= byte <= 90
+                    or 97 <= byte <= 122
+                    or byte == 45
+                    for byte in name
+                )
             ):
                 await _reply(writer, 400, "Bad Request")
                 return
