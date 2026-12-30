@@ -215,6 +215,13 @@ openssl rand -hex 32
 
 将生成值写入 `MEDIAHUB_PROVIDER_RUNNER_TOKEN`。它必须与管理员令牌不同。**请使用仓库最新的 `compose.yaml`，不要继续使用旧的单容器 Compose 示例。**
 
+### 反向代理与认证限流
+
+- 默认只使用 TCP 连接对端地址作为认证失败限流键，不信任客户端自行提交的 `X-Forwarded-For`。
+- 只有在明确配置 `MEDIAHUB_TRUSTED_PROXIES`（逗号分隔的 IP/CIDR）后，才会从可信代理转发链中识别真实客户端地址。
+- 配置时只填写实际连接到 MediaHub 的代理地址/网段；不要把整个局域网或公网网段无差别设为可信代理。
+- 若不配置，所有经同一个反向代理进入的请求会共享代理端 IP 限流键。这是安全默认值，不应通过信任任意 XFF 来规避。
+
 ### 发布令牌的使用边界
 
 - `MEDIAHUB_PUBLISH_TOKEN` 必须与 `MEDIAHUB_ADMIN_TOKEN` 使用不同的随机值；发布令牌只用于公开订阅和已启用 Provider 产物下载，不具备管理 API 权限。
