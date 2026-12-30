@@ -53,6 +53,12 @@ def update_role(user_id: int, payload: UserRoleUpdate, request: Request, db: Ses
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
+    if user.is_active and user.role == "admin" and payload.role != "admin":
+        other_admin = db.scalar(select(AdminUser.id).where(
+            AdminUser.role == "admin", AdminUser.is_active.is_(True), AdminUser.id != user_id
+        ))
+        if other_admin is None:
+            raise HTTPException(status_code=409, detail="至少保留一个启用的管理员账号")
     user.role = payload.role
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -65,6 +71,12 @@ def revoke_user(user_id: int, request: Request, db: Session = Depends(get_db)) -
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
+    if user.is_active and user.role == "admin":
+        other_admin = db.scalar(select(AdminUser.id).where(
+            AdminUser.role == "admin", AdminUser.is_active.is_(True), AdminUser.id != user_id
+        ))
+        if other_admin is None:
+            raise HTTPException(status_code=409, detail="不能停用最后一个启用的管理员账号")
     user.is_active = False
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -84,3 +96,15 @@ def rotate_user_token(user_id: int, db: Session = Depends(get_db)) -> dict:
     db.commit()
     return {"rotated": True, "api_token": token,
             "warning": "旧令牌已立即失效；新令牌仅显示一次，请立即安全保存。"}
+
+
+@router.post("/{user_id}/activate")
+def activate_user(user_id: int, db: Session = Depends(get_db)) -> dict:
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    user.is_active = True
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(user)
+    return {"activated": True, "user": _read(user)}
