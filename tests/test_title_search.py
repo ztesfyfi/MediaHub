@@ -6,6 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from app import db as db_module
 from app.core.config import settings
 from app.main import app
+from app.models import Source
 
 ADMIN = {"X-Admin-Token": "provider-test-token"}
 
@@ -69,6 +70,11 @@ def _add_active_source(client, name: str, url: str) -> int:
     })
     assert response.status_code == 201, response.text
     source_id = response.json()["id"]
+    with db_module.SessionLocal() as db:
+        source = db.get(Source, source_id)
+        source.quality_score = 85
+        source.quality_tier = "优选"
+        db.commit()
     updated = client.patch(
         f"/api/v1/sources/{source_id}", headers=ADMIN, json={"status": "active"}
     )
