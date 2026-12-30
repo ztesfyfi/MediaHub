@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     version: str = "0.9.0"
     environment: str = "development"
     database_url: str = "sqlite:///./data/mediahub.db"
-    providers_dir: str = "/providers"\n    provider_runner_url: str = ""\n    provider_runner_token: str = ""
+    providers_dir: str = "/providers"
+    provider_runner_url: str = ""
+    provider_runner_token: str = ""
     admin_token: str = ""
     publish_token: str = ""
     auto_probe_enabled: bool = True
