@@ -56,7 +56,7 @@ def _has_records(content: str) -> bool:
 
 def _is_empty_search_response(content: str) -> bool:
     """Recognize valid empty CMS search envelopes without calling them failures."""
-    text = content.lstrip("\\ufeff").strip()
+    text = content.lstrip("\ufeff").strip()
     if not text:
         return False
     if text.startswith("<"):
