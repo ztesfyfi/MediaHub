@@ -44,7 +44,7 @@ def test_sqlite_session_commits_are_serialized_within_process():
             active -= 1
 
     event.listen(Session, "before_commit", track_commit)
-    event.listen(Session, "after_commit", track_commit_end)
+    event.listen(Session, "after_commit", track_commit_end, insert=True)
     try:
         def commit_once():
             with factory() as db:
