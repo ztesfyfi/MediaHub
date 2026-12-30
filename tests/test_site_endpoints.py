@@ -165,6 +165,7 @@ def test_l2_empty_search_result_is_unknown_not_a_failure(monkeypatch):
     engine = _database()
     with Session(engine) as db:
         site = _endpoint(db, "empty-search", "degraded")
+        previously_healthy = _endpoint(db, "previously-healthy", "healthy")
         db.commit()
 
         async def empty_response(url):
@@ -178,6 +179,12 @@ def test_l2_empty_search_result_is_unknown_not_a_failure(monkeypatch):
         result = asyncio.run(site_probe.probe_site_endpoint(db, site, "L2"))
         assert result["status"] == "unknown"
         assert site.status == "degraded"
+        assert previously_healthy.status == "healthy"
+        healthy_result = asyncio.run(
+            site_probe.probe_site_endpoint(db, previously_healthy, "L2")
+        )
+        assert healthy_result["status"] == "unknown"
+        assert previously_healthy.status == "healthy"
         assert site.consecutive_failures == 0
         assert "未知" in result["message"]
     engine.dispose()
