@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import text
 
 from app.api.routes.admin_security import router as admin_security_router
+from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.catalog import router as catalog_router
 from app.api.routes.detail import router as detail_router
 from app.api.routes.imports import router as imports_router
@@ -95,6 +96,7 @@ app = FastAPI(
 app.include_router(sources_router, prefix="/api/v1")
 
 app.include_router(admin_security_router, prefix="/api/v1")
+app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(site_endpoints_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
@@ -116,6 +118,7 @@ _ADMIN_AUDIT_PREFIXES = (
     "/api/v1/uc-shares",
     "/api/v1/publish",
     "/api/v1/admin/security",
+    "/api/v1/admin/users",
 )
 
 
