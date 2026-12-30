@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.db import get_db
 from app.models import ProviderArtifact, Source
 from app.services.provider_runtime import PROTOCOL, ProviderManifest, ProviderRuntimeError, run_provider
+from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 router = APIRouter(prefix="/detail", tags=["影片详情与剧集"])
 
@@ -27,20 +28,12 @@ def _sha256(path: Path) -> str:
 
 
 def _safe_url(value) -> str | None:
-    from urllib.parse import urlsplit
-
     if not isinstance(value, str) or len(value) > 2048:
         return None
     try:
-        parsed = urlsplit(value.strip())
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return None
-        if parsed.username or parsed.password:
-            return None
-        _ = parsed.port
-    except ValueError:
+        return validate_source_url(value)
+    except (UnsafeSourceUrl, ValueError):
         return None
-    return value.strip()
 
 
 def _text(value, limit: int = 500) -> str | None:
