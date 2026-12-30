@@ -375,7 +375,7 @@ async def search_catalog(
                 "直连站点搜索失败 source_id=%s site=%s",
                 site.get("source_id"), site.get("site_name"),
             )
-            return {"ok": False, "site": site, "error": str(exc)[:200]
+            return {"ok": False, "site": site, "error": str(exc)[:200]}
 
     search_tasks = [asyncio.create_task(run_one(site)) for site in sites]
     if search_tasks:
