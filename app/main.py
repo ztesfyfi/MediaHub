@@ -18,7 +18,7 @@ from app.api.routes.sources import router as sources_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
-from app.db import SessionLocal, init_db\nfrom app.models import AdminAuditLog
+from app import db as db_module\nfrom app.db import init_db\nfrom app.models import AdminAuditLog
 from app.services.auto_probe import auto_probe_loop, site_endpoint_probe_loop
 from app.services.tasks import process_logs, tasks
 
@@ -121,6 +121,6 @@ def liveness() -> dict[str, str]:
 
 @app.get("/health/ready", tags=["健康检查"])
 def readiness() -> dict[str, str]:
-    with SessionLocal() as db:
+    with db_module.SessionLocal() as db:
         db.execute(text("SELECT 1"))
     return {"status": "ready", "database": "ok"}
