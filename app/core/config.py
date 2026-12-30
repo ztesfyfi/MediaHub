@@ -52,10 +52,9 @@ class Settings(BaseSettings):
             "MEDIAHUB_ADMIN_TOKEN": self.admin_token,
             "MEDIAHUB_PROVIDER_RUNNER_TOKEN": self.provider_runner_token,
         }
-        if self.publish_token:
-            if len(self.publish_token) < 32:
-                raise RuntimeError("MEDIAHUB_PUBLISH_TOKEN 必须为空或至少 32 个字符")
-            secrets["MEDIAHUB_PUBLISH_TOKEN"] = self.publish_token
+        if len(self.publish_token) < 32:
+            raise RuntimeError("生产环境必须设置至少 32 个字符的 MEDIAHUB_PUBLISH_TOKEN")
+        secrets["MEDIAHUB_PUBLISH_TOKEN"] = self.publish_token
         names = list(secrets)
         values = list(secrets.values())
         for index, value in enumerate(values):
