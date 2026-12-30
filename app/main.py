@@ -119,7 +119,7 @@ _ADMIN_AUDIT_PREFIXES = (
     "/api/v1/site-endpoints",
     "/api/v1/imports",
     "/api/v1/tasks",
-    "/api/v1/uc-shares",
+    "/api/v1/uc/shares",
     "/api/v1/publish",
     "/api/v1/admin/security",
     "/api/v1/admin/users",
