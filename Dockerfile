@@ -12,12 +12,16 @@ RUN apt-get update \
 
 COPY pyproject.toml ./
 COPY app ./app
+COPY provider_runner ./provider_runner
 RUN pip install --no-cache-dir .
 
 RUN groupadd --system --gid 10001 mediahub \
     && useradd --system --uid 10001 --gid mediahub --home-dir /opt/mediahub mediahub \
-    && mkdir -p /data \
-    && chown -R mediahub:mediahub /opt/mediahub /data
+    && groupadd --system --gid 10002 provider-runner \
+    && useradd --system --uid 10002 --gid provider-runner --home-dir /nonexistent --shell /usr/sbin/nologin provider-runner \
+    && mkdir -p /data /providers \
+    && chown -R mediahub:mediahub /opt/mediahub /data /providers \
+    && chmod 755 /providers
 
 USER mediahub
 EXPOSE 8000
