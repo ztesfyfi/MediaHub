@@ -166,8 +166,9 @@ class TaskManager:
             return [self._tasks[i] for i in reversed(self._order) if i in self._tasks]
 
     def start(self, task: TaskRecord) -> None:
-        task.status = "running"
-        task.started_at = time.time()
+        with self._lock:
+            task.status = "running"
+            task.started_at = time.time()
         self._persist(task)
 
     def log(self, task: TaskRecord, message: str) -> None:
@@ -192,11 +193,11 @@ class TaskManager:
         logger.info("[%s %s] %s", task.kind, task.id[:8], message)
 
     def finish(self, task: TaskRecord, status: str = "done", message: str = "") -> None:
-        task.status = status
-        task.finished_at = time.time()
-        if message:
-            task.message = message
         with self._lock:
+            task.status = status
+            task.finished_at = time.time()
+            if message:
+                task.message = message
             self._pending_log_writes.pop(task.id, None)
         # Always flush the final state and any log lines since the last batch.
         self._persist(task)
