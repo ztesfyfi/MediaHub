@@ -367,7 +367,21 @@ def _merge_key(item: dict[str, Any]) -> tuple[str, str, int | None]:
 async def search_catalog(
     db: Session, keyword: str, page: int, media_type: str
 ) -> dict[str, Any]:
-    sites = await expand_searchable_sites(db)
+    started = time.monotonic()
+    try:
+        sites = await asyncio.wait_for(
+            expand_searchable_sites(db), timeout=SEARCH_TOTAL_TIMEOUT
+        )
+    except asyncio.TimeoutError:
+        message = f"搜索准备超过 {SEARCH_TOTAL_TIMEOUT:.0f} 秒，已取消未完成的配置读取"
+        return {
+            "keyword": keyword, "page": page, "media_type": media_type,
+            "site_count": 0, "success_count": 0, "failed_count": 1,
+            "result_count": 0, "results": [],
+            "failures": [{"source_name": "配置展开", "site_name": "节点池", "error": message}],
+            "message": message,
+        }
+    remaining_timeout = max(0.01, SEARCH_TOTAL_TIMEOUT - (time.monotonic() - started))
     semaphore = asyncio.Semaphore(SEARCH_CONCURRENCY)
 
     async def run_one(site: dict[str, Any]) -> dict[str, Any]:
@@ -387,7 +401,7 @@ async def search_catalog(
     search_tasks = [asyncio.create_task(run_one(site)) for site in sites]
     if search_tasks:
         try:
-            done, pending = await asyncio.wait(search_tasks, timeout=SEARCH_TOTAL_TIMEOUT)
+            done, pending = await asyncio.wait(search_tasks, timeout=remaining_timeout)
         except asyncio.CancelledError:
             for task in search_tasks:
                 task.cancel()
