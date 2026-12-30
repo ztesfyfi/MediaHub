@@ -75,3 +75,28 @@ def test_revoked_user_token_is_immediately_rejected(client):
     user_id = next(user["id"] for user in users if user["username"] == "revoke_me")
     assert client.post(f"/api/v1/admin/users/{user_id}/revoke", headers=ADMIN).status_code == 200
     assert client.get("/api/v1/sources", headers=headers).status_code == 401
+
+
+def test_last_admin_cannot_be_demoted_or_revoked(client):
+    users = client.get("/api/v1/admin/users", headers=ADMIN)
+    assert users.status_code == 200
+    # The legacy shared token is a separate compatibility identity; create one
+    # explicit admin and verify it cannot remove the final individual admin.
+    token = _create(client, "sole_admin", "admin")
+    rows = client.get("/api/v1/admin/users", headers=ADMIN).json()
+    user_id = next(user["id"] for user in rows if user["username"] == "sole_admin")
+    assert client.patch(f"/api/v1/admin/users/{user_id}/role", headers=ADMIN,
+                        json={"role": "viewer"}).status_code == 409
+    assert client.post(f"/api/v1/admin/users/{user_id}/revoke", headers=ADMIN).status_code == 409
+    assert client.get("/api/v1/sources", headers={"X-Admin-Token": token}).status_code == 200
+
+
+def test_revoked_user_can_be_reactivated_by_admin(client):
+    token = _create(client, "reactivate_me", "viewer")
+    rows = client.get("/api/v1/admin/users", headers=ADMIN).json()
+    user_id = next(user["id"] for user in rows if user["username"] == "reactivate_me")
+    assert client.post(f"/api/v1/admin/users/{user_id}/revoke", headers=ADMIN).status_code == 200
+    assert client.get("/api/v1/sources", headers={"X-Admin-Token": token}).status_code == 401
+    response = client.post(f"/api/v1/admin/users/{user_id}/activate", headers=ADMIN)
+    assert response.status_code == 200
+    assert client.get("/api/v1/sources", headers={"X-Admin-Token": token}).status_code == 200
