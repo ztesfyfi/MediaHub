@@ -151,6 +151,14 @@ async def _execute(request: ExecuteRequest, directory: Path, entry: Path) -> dic
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    except asyncio.CancelledError:
+        if process is not None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        raise
     except asyncio.TimeoutError as exc:
         if process is not None:
             try:
