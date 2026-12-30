@@ -55,7 +55,6 @@ class Settings(BaseSettings):
         if len(self.publish_token) < 32:
             raise RuntimeError("生产环境必须设置至少 32 个字符的 MEDIAHUB_PUBLISH_TOKEN")
         secrets["MEDIAHUB_PUBLISH_TOKEN"] = self.publish_token
-        names = list(secrets)
         values = list(secrets.values())
         for index, value in enumerate(values):
             if any(value == other for other in values[index + 1:]):
