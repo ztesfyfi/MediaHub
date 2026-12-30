@@ -54,6 +54,8 @@ class TaskManager:
         self._order: deque[str] = deque()
         self._lock = threading.RLock()
         self._running: set[asyncio.Task] = set()
+        self._pending_log_writes: dict[str, int] = {}
+        self._log_flush_interval = 20
 
     def _persist(self, task: TaskRecord) -> None:
         # Import lazily to avoid a module cycle during SQLAlchemy model loading.
@@ -158,8 +160,16 @@ class TaskManager:
 
     def log(self, task: TaskRecord, message: str) -> None:
         line = f"{time.strftime('%H:%M:%S')} {message}"
+        should_flush = False
         with self._lock:
             task.logs.append(line)
+            pending = self._pending_log_writes.get(task.id, 0) + 1
+            if pending >= self._log_flush_interval:
+                self._pending_log_writes[task.id] = 0
+                should_flush = True
+            else:
+                self._pending_log_writes[task.id] = pending
+        if should_flush:
             self._persist(task)
         logger.info("[%s %s] %s", task.kind, task.id[:8], message)
 
@@ -168,6 +178,9 @@ class TaskManager:
         task.finished_at = time.time()
         if message:
             task.message = message
+        with self._lock:
+            self._pending_log_writes.pop(task.id, None)
+        # Always flush the final state and any log lines since the last batch.
         self._persist(task)
         logger.info("[%s %s] %s", task.kind, task.id[:8], message or status)
 
