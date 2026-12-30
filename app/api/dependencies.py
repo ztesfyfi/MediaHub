@@ -26,9 +26,7 @@ ROLE_PERMISSIONS = {
 
 
 def _client_key(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()[:64]
+    # Do not trust caller-supplied X-Forwarded-For without trusted-proxy config.
     return request.client.host if request.client else "unknown"
 
 
@@ -90,23 +88,29 @@ def _authenticate(token: str) -> dict | None:
 
 def _permission_for(request: Request) -> str:
     path, method = request.url.path, request.method.upper()
-    if path.startswith("/api/v1/admin"):
+    if path == "/api/v1/admin" or path.startswith("/api/v1/admin/"):
         return "admin"
-    if path.startswith("/api/v1/publish"):
-        return "publish:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/providers"):
-        return "admin" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/sources"):
-        return "sources:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/site-endpoints"):
-        return "sites:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/imports"):
-        return "imports:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/tasks") or path in {"/api/v1/logs", "/api/v1/scheduler"}:
-        return "tasks:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    if path.startswith("/api/v1/uc/shares"):
-        return "shares:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
-    return "read"
+
+    def under(prefix: str) -> bool:
+        return path == prefix or path.startswith(prefix + "/")
+
+    if under("/api/v1/publish"):
+        return "publish:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/providers"):
+        return "admin" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/sources"):
+        return "sources:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/site-endpoints"):
+        return "sites:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/imports"):
+        return "imports:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/tasks") or path in {"/api/v1/logs", "/api/v1/scheduler"}:
+        return "tasks:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+    if under("/api/v1/uc/shares"):
+        return "shares:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
+
+    # Fail closed for future or unclassified write endpoints.
+    return "read" if method in {"GET", "HEAD", "OPTIONS"} else "admin"
 
 
 def require_admin(
@@ -123,10 +127,7 @@ def require_admin(
     if not x_admin_token:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE if not settings.admin_token else status.HTTP_401_UNAUTHORIZED,
                             detail="请提供 X-Admin-Token")
-    try:
-        identity = _authenticate(x_admin_token)
-    except Exception:
-        identity = None
+    identity = _authenticate(x_admin_token)
     if identity is None:
         _record_failure(key)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="令牌无效或用户已停用",
