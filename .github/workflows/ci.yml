@@ -56,6 +56,7 @@ jobs:
         env:
           MEDIAHUB_ADMIN_TOKEN: ci-only-token
           MEDIAHUB_PROVIDER_RUNNER_TOKEN: ci-only-runner-token
+          MEDIAHUB_PUBLISH_TOKEN: ci-only-publish-token
         run: docker compose config --quiet
       - name: Provider 出站网络隔离端到端验证
         run: |
@@ -130,6 +131,9 @@ jobs:
             -e MEDIAHUB_ENVIRONMENT=production \
             -e MEDIAHUB_DATABASE_URL=sqlite:////data/mediahub.db \
             -e MEDIAHUB_ADMIN_TOKEN=ci-only-token \
+            -e MEDIAHUB_PROVIDER_RUNNER_URL=http://provider-runner:8090 \
+            -e MEDIAHUB_PROVIDER_RUNNER_TOKEN=ci-only-runner-token \
+            -e MEDIAHUB_PUBLISH_TOKEN=ci-only-publish-token \
             -e MEDIAHUB_AUTO_PROBE_ENABLED=false \
             mediahub:ci
           for attempt in $(seq 1 30); do
