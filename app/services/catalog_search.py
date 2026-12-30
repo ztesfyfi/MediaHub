@@ -20,13 +20,14 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Source
+from app.models import SiteEndpoint, Source, SourceSiteLink
 from app.services.config_parser import preview_config
 from app.services.remote_fetch import fetch_remote_config
 from app.services.url_safety import UnsafeSourceUrl
 
 MAX_SITES = 50
 SEARCH_CONCURRENCY = 6
+SEARCH_TOTAL_TIMEOUT = 25.0
 MAX_ITEMS_PER_SITE = 100
 MAX_TOTAL_RESULTS = 300
 # tvbox_config 站点清单的进程内缓存时长（秒）；单实例 NAS 足够。
@@ -39,7 +40,7 @@ MAX_XML_DEPTH = 100
 _MOVIE_HINTS = ("movie", "电影")
 _TV_HINTS = ("series", "tv", "剧", "综艺", "动漫", "纪录片", "真人秀", "番", "show")
 
-_TVBOX_CACHE: dict[int, tuple[float, list[dict[str, Any]]]] = {}
+_TVBOX_CACHE: dict[int, tuple[float, tuple[str, bool, str, str], list[dict[str, Any]]]] = {}
 
 
 def _text(value: Any, limit: int = 300) -> str | None:
@@ -54,14 +55,9 @@ def _safe_http(value: Any) -> str | None:
         return None
     value = value.strip()
     try:
-        parsed = urlsplit(value)
-    except ValueError:
+        return validate_source_url(value)
+    except (UnsafeSourceUrl, ValueError):
         return None
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return None
-    if parsed.username or parsed.password:
-        return None
-    return value
 
 
 def _with_keyword(url: str, keyword: str) -> str:
@@ -246,9 +242,15 @@ async def _tvbox_sites(source: Source) -> list[dict[str, Any]]:
     if source.source_type != "tvbox_config":
         return []
     now = time.monotonic()
+    signature = (
+        source.url,
+        bool(source.enabled),
+        source.status,
+        source.updated_at.isoformat() if source.updated_at else "",
+    )
     cached = _TVBOX_CACHE.get(source.id)
-    if cached and now - cached[0] < _TVBOX_CACHE_TTL:
-        return cached[1]
+    if cached and cached[1] == signature and now - cached[0] < _TVBOX_CACHE_TTL:
+        return cached[2]
     try:
         fetched = await fetch_remote_config(source.url)
         preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
@@ -271,12 +273,45 @@ async def _tvbox_sites(source: Source) -> list[dict[str, Any]]:
                 "api": api,
                 "priority": source.quality_score or 0,
             })
-    _TVBOX_CACHE[source.id] = (now, sites)
+    _TVBOX_CACHE[source.id] = (now, signature, sites)
     return sites
 
 
 async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
-    """把可搜索的直连站点平铺成 ``[{source_id, source_name, site_name, api, priority}]``。"""
+    """优先使用已通过 L2 的健康节点；节点池尚未建立时兼容旧 Source 数据。"""
+    endpoint_rows = db.execute(
+        select(SiteEndpoint, Source)
+        .join(SourceSiteLink, SourceSiteLink.site_id == SiteEndpoint.id)
+        .join(Source, Source.id == SourceSiteLink.source_id)
+        .where(
+            SiteEndpoint.status == "healthy",
+            SiteEndpoint.api_kind == "url",
+            SiteEndpoint.searchable.is_(True),
+            SiteEndpoint.site_type.in_((0, 1)),
+            Source.enabled.is_(True),
+            Source.status.in_(("active", "candidate")),
+        )
+        .order_by(Source.quality_score.desc().nullslast(), Source.id.asc(), SiteEndpoint.id.asc())
+    ).all()
+
+    if endpoint_rows:
+        sites: list[dict[str, Any]] = []
+        seen_endpoints: set[int] = set()
+        for endpoint, source in endpoint_rows:
+            if endpoint.id in seen_endpoints:
+                continue
+            seen_endpoints.add(endpoint.id)
+            sites.append({
+                "source_id": source.id,
+                "source_name": source.name,
+                "site_name": endpoint.name,
+                "api": endpoint.api,
+                "priority": source.quality_score or 0,
+            })
+        return sites[:MAX_SITES]
+
+    # Compatibility fallback for databases/sources not yet extracted into the
+    # endpoint pool. As soon as a healthy endpoint exists, it becomes authoritative.
     rows = list(db.scalars(
         select(Source)
         .where(
@@ -286,7 +321,7 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
         )
         .order_by(Source.quality_score.desc().nullslast(), Source.id.asc())
     ).all())
-    sites: list[dict[str, Any]] = []
+    sites = []
     for source in rows:
         if source.source_type == "tvbox_config":
             sites.extend(await _tvbox_sites(source))
@@ -300,7 +335,6 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
         seen.add(site["api"])
         unique.append(site)
     return unique[:MAX_SITES]
-
 
 async def _search_site(site: dict[str, Any], keyword: str) -> list[dict[str, Any]]:
     fetched = await fetch_remote_config(_with_keyword(site["api"], keyword))
@@ -333,7 +367,24 @@ async def search_catalog(
         except Exception as exc:  # 单站失败不影响其它站点
             return {"ok": False, "site": site, "error": str(exc)[:200]}
 
-    outcomes = await asyncio.gather(*(run_one(site) for site in sites))
+    search_tasks = [asyncio.create_task(run_one(site)) for site in sites]
+    if search_tasks:
+        done, pending = await asyncio.wait(search_tasks, timeout=SEARCH_TOTAL_TIMEOUT)
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        outcomes = []
+        for task, site in zip(search_tasks, sites):
+            if task in done and not task.cancelled():
+                outcomes.append(task.result())
+            else:
+                outcomes.append({
+                    "ok": False, "site": site,
+                    "error": f"整次搜索超过 {SEARCH_TOTAL_TIMEOUT:.0f} 秒，已取消未完成站点",
+                })
+    else:
+        outcomes = []
     merged: dict[tuple[str, str, int | None], dict[str, Any]] = {}
     failures: list[dict[str, str]] = []
     for outcome in outcomes:
