@@ -59,7 +59,19 @@
     <div class="subscription"><code id="subscriptionUrl">订阅地址将在状态加载后显示</code><button id="copySubscription" type="button" style="width:auto">复制订阅地址</button></div>
     <p id="dashboardNotice" class="muted" aria-live="polite"></p>
   </section>
-  <nav class="tabs" aria-label="管理功能分区">
+
+  <section class="panel" id="userManagementPanel">
+    <h2>用户与权限</h2>
+    <p class="muted">仅管理员可管理独立 API 账号。新令牌创建或轮换后只显示一次；请妥善保存。</p>
+    <div class="grid">
+      <div><label for="rbacUsername">用户名</label><input id="rbacUsername" maxlength="80" placeholder="例如 operator01"></div>
+      <div><label for="rbacRole">角色</label><select id="rbacRole"><option value="viewer">只读人员</option><option value="operator">运维人员</option><option value="publisher">发布人员</option><option value="admin">管理员</option></select></div>
+      <div style="align-self:end"><button id="rbacCreateButton" type="button">创建账号</button></div>
+    </div>
+    <p id="rbacNotice" class="notice" role="status"></p>
+    <div id="rbacUsers" class="empty">登录管理员令牌后加载账号列表。</div>
+  </section>
+\n  <nav class="tabs" aria-label="管理功能分区">
     <button type="button" data-tab="daily" aria-selected="true">日常运维</button>
     <button type="button" data-tab="import" class="secondary" aria-selected="false">导入工具</button>
     <button type="button" data-tab="uc" class="secondary" aria-selected="false">UC 资源库</button>
@@ -874,7 +886,65 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("publishRefreshButton").addEventListener("click",loadPublishSnapshots);
 
 
-  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadPublishStatus(); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
+
+  const roleNames = {admin:"管理员",operator:"运维人员",publisher:"发布人员",viewer:"只读人员"};
+  async function loadRbacUsers() {
+    const holder = $("rbacUsers");
+    try {
+      const users = await api("/api/v1/admin/users");
+      holder.replaceChildren();
+      if (!users.length) { holder.className = "empty"; holder.textContent = "尚未创建独立账号。"; return; }
+      const table = document.createElement("table");
+      table.innerHTML = "<thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>操作</th></tr></thead>";
+      const body = document.createElement("tbody");
+      for (const user of users) {
+        const tr = document.createElement("tr");
+        for (const value of [user.username, roleNames[user.role] || user.role, user.is_active ? "启用" : "已停用"]) {
+          const td = document.createElement("td"); td.textContent = value; tr.appendChild(td);
+        }
+        const actions = document.createElement("td");
+        const role = document.createElement("select");
+        for (const [value,label] of Object.entries(roleNames)) {
+          const option = document.createElement("option"); option.value = value; option.textContent = label; role.appendChild(option);
+        }
+        role.value = user.role; role.style.width = "auto";
+        role.addEventListener("change", async () => {
+          try { await api("/api/v1/admin/users/" + user.id + "/role", {method:"PATCH",body:JSON.stringify({role:role.value})}); $("rbacNotice").textContent = "角色已更新。"; await loadRbacUsers(); }
+          catch (error) { $("rbacNotice").textContent = error.message; role.value = user.role; }
+        });
+        actions.appendChild(role);
+        const rotate = document.createElement("button"); rotate.className="secondary"; rotate.style.width="auto"; rotate.style.marginLeft="6px"; rotate.textContent="重置令牌";
+        rotate.addEventListener("click", async () => {
+          if (!window.confirm("重置 " + user.username + " 的令牌？旧令牌将立即失效。")) return;
+          try { const result=await api("/api/v1/admin/users/"+user.id+"/token/rotate",{method:"POST"}); $("rbacNotice").textContent="新令牌（仅显示一次）：" + result.api_token; }
+          catch(error){ $("rbacNotice").textContent=error.message; }
+        });
+        actions.appendChild(rotate);
+        if (user.is_active) {
+          const revoke = document.createElement("button"); revoke.className="secondary"; revoke.style.width="auto"; revoke.style.marginLeft="6px"; revoke.textContent="停用";
+          revoke.addEventListener("click", async () => {
+            if (!window.confirm("立即停用账号 " + user.username + "？")) return;
+            try { await api("/api/v1/admin/users/"+user.id+"/revoke",{method:"POST"}); $("rbacNotice").textContent="账号已停用。"; await loadRbacUsers(); }
+            catch(error){ $("rbacNotice").textContent=error.message; }
+          });
+          actions.appendChild(revoke);
+        }
+        tr.appendChild(actions); body.appendChild(tr);
+      }
+      table.appendChild(body); holder.className=""; holder.appendChild(table);
+    } catch (error) { holder.className="empty"; holder.textContent="账号管理仅对管理员开放：" + error.message; }
+  }
+  $("rbacCreateButton").addEventListener("click", async () => {
+    const username=$("rbacUsername").value.trim(), role=$("rbacRole").value;
+    if (!username) { $("rbacNotice").textContent="请填写用户名。"; return; }
+    try {
+      const result=await api("/api/v1/admin/users",{method:"POST",body:JSON.stringify({username,role})});
+      $("rbacUsername").value="";
+      $("rbacNotice").textContent="账号创建成功。请立即保存一次性令牌：" + result.api_token;
+      await loadRbacUsers();
+    } catch(error) { $("rbacNotice").textContent="创建失败："+error.message; }
+  });
+\n  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadPublishStatus(); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
