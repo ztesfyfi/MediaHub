@@ -119,7 +119,10 @@ def test_unclassified_write_routes_fail_closed():
     assert _permission_for(request("/api/v1/sources/1", "PATCH")) == "sources:write"
 
 
-def test_client_key_does_not_trust_spoofed_forwarded_for():
+def test_client_key_does_not_trust_spoofed_forwarded_for(monkeypatch):
+    from app.core.config import settings
+
+    settings.trusted_proxies = ""
     req = Request({
         "type": "http", "http_version": "1.1", "method": "GET",
         "scheme": "http", "path": "/", "raw_path": b"/",
@@ -127,3 +130,17 @@ def test_client_key_does_not_trust_spoofed_forwarded_for():
         "client": ("192.0.2.10", 1234), "server": ("testserver", 80),
     })
     assert _client_key(req) == "192.0.2.10"
+
+
+def test_client_key_uses_forwarded_chain_only_from_trusted_proxy(monkeypatch):
+    from app.core.config import settings
+
+    settings.trusted_proxies = "10.0.0.0/8"
+    req = Request({
+        "type": "http", "http_version": "1.1", "method": "GET",
+        "scheme": "http", "path": "/", "raw_path": b"/",
+        "query_string": b"",
+        "headers": [(b"x-forwarded-for", b"203.0.113.99, 198.51.100.5")],
+        "client": ("10.0.0.2", 1234), "server": ("testserver", 80),
+    })
+    assert _client_key(req) == "198.51.100.5"
