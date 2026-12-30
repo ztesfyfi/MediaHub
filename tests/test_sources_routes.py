@@ -146,3 +146,30 @@ def test_bulk_import_text_creates_candidates_and_reports_duplicates(client):
     imported = next(row for row in listed.json() if row["url"] == "https://example.com/new.json")
     assert imported["status"] == "candidate"
     assert imported["source_group"] == "测试清单"
+
+
+
+def test_source_cannot_be_promoted_without_preferred_quality(client):
+    created = _add_source(client, "未评分来源", "https://example.com/unrated.json")
+    source_id = created.json()["id"]
+    rejected = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "active"},
+    )
+    assert rejected.status_code == 409
+
+    with db_module.SessionLocal() as db:
+        from app.models import Source
+        source = db.get(Source, source_id)
+        source.quality_score = 85
+        source.quality_tier = "优选"
+        db.commit()
+
+    promoted = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "active"},
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["status"] == "active"
