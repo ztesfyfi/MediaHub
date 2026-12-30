@@ -86,6 +86,52 @@ async def run_provider(
     if root not in entry.parents or not entry.is_file():
         raise ProviderRuntimeError("Provider entry 不存在或越出插件目录")
 
+    # Production never executes third-party code in the API container.
+    from app.core.config import settings
+
+    if settings.provider_runner_url:
+        if not settings.provider_runner_token:
+            raise ProviderRuntimeError("Provider Runner token 未配置，已拒绝执行")
+        try:
+            relative = root.relative_to(Path(settings.providers_dir).resolve())
+            if len(relative.parts) != 3:
+                raise ValueError("invalid provider directory layout")
+            source_id, runtime, version = relative.parts
+            if runtime != manifest.runtime or not source_id.isdigit():
+                raise ValueError("provider directory metadata mismatch")
+            import hashlib
+            digest = hashlib.sha256(entry.read_bytes()).hexdigest()
+            import aiohttp
+            timeout = aiohttp.ClientTimeout(total=manifest.timeout_seconds + 8)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(
+                    settings.provider_runner_url.rstrip("/") + "/internal/execute",
+                    headers={"X-Runner-Token": settings.provider_runner_token},
+                    json={
+                        "source_id": int(source_id),
+                        "runtime": manifest.runtime,
+                        "version": version,
+                        "entry": manifest.entry,
+                        "sha256": digest,
+                        "action": action,
+                        "params": params,
+                        "timeout_seconds": manifest.timeout_seconds,
+                    },
+                ) as response:
+                    body = await response.json(content_type=None)
+                    if response.status >= 400:
+                        detail = body.get("detail", "Provider Runner execution failed")
+                        raise ProviderRuntimeError(str(detail)[:1000])
+                    if not isinstance(body, dict) or "data" not in body:
+                        raise ProviderRuntimeError("Provider Runner 返回格式无效")
+                    return body["data"]
+        except ProviderRuntimeError:
+            raise
+        except Exception as exc:
+            raise ProviderRuntimeError(f"Provider Runner 不可用: {exc}") from exc
+    if settings.is_production:
+        raise ProviderRuntimeError("生产环境未配置隔离 Provider Runner，已拒绝本地执行")
+
     if manifest.runtime == "jar":
         command = [java_bin, "-jar", str(entry)]
     elif manifest.runtime == "python":
