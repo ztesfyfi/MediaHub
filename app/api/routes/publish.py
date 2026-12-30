@@ -17,6 +17,7 @@ from app.api.dependencies import require_admin
 from app.core.config import settings
 from app.db import get_db
 from app.models import ProviderArtifact, PublishSnapshot, SiteEndpoint, Source
+from app.services.tasks import tasks
 
 router = APIRouter(tags=["TVBox 发布"])
 admin = APIRouter(prefix="/api/v1/publish", dependencies=[Depends(require_admin)])
@@ -122,14 +123,19 @@ def preview_publish_payload(db: Session = Depends(get_db)) -> dict:
 
 @admin.post("/snapshot", status_code=status.HTTP_201_CREATED)
 def create_publish_snapshot(note: str | None = None, db: Session = Depends(get_db)) -> dict:
-    snapshot = _create_snapshot(db, _payload(db), note)
-    return {
-        "id": snapshot.id,
-        "version": snapshot.version,
-        "sha256": snapshot.sha256,
-        "source_count": snapshot.source_count,
-        "created_at": snapshot.created_at,
-    }
+    if not tasks.try_acquire_source_pool():
+        raise HTTPException(status_code=409, detail="来源检测或批量修改正在执行，请完成后再生成发布快照")
+    try:
+        snapshot = _create_snapshot(db, _payload(db), note)
+        return {
+            "id": snapshot.id,
+            "version": snapshot.version,
+            "sha256": snapshot.sha256,
+            "source_count": snapshot.source_count,
+            "created_at": snapshot.created_at,
+        }
+    finally:
+        tasks.release_source_pool()
 
 
 @admin.get("/snapshots")
