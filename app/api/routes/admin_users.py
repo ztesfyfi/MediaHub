@@ -1,0 +1,71 @@
+"""Admin-only management of individual API identities and roles."""
+from __future__ import annotations
+import hashlib
+import secrets
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.api.dependencies import require_admin
+from app.db import get_db
+from app.models import AdminUser
+
+router = APIRouter(prefix="/admin/users", tags=["管理员用户"], dependencies=[Depends(require_admin)])
+ROLES = {"admin", "operator", "publisher", "viewer"}
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=3, max_length=80, pattern=r"^[A-Za-z0-9_.-]+$")
+    role: str = Field(default="viewer", pattern="^(admin|operator|publisher|viewer)$")
+
+
+class UserRoleUpdate(BaseModel):
+    role: str = Field(pattern="^(admin|operator|publisher|viewer)$")
+
+
+def _read(user: AdminUser) -> dict:
+    return {"id": user.id, "username": user.username, "role": user.role,
+            "is_active": user.is_active, "created_at": user.created_at, "updated_at": user.updated_at}
+
+
+@router.get("")
+def list_users(db: Session = Depends(get_db)) -> list[dict]:
+    return [_read(user) for user in db.scalars(select(AdminUser).order_by(AdminUser.id)).all()]
+
+
+@router.post("", status_code=201)
+def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> dict:
+    if db.scalar(select(AdminUser.id).where(AdminUser.username == payload.username)):
+        raise HTTPException(status_code=409, detail="用户名已存在")
+    token = secrets.token_urlsafe(36)
+    user = AdminUser(username=payload.username, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                     role=payload.role, is_active=True)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {**_read(user), "api_token": token,
+            "warning": "令牌仅显示一次，请立即安全保存；数据库只保存令牌哈希。"}
+
+
+@router.patch("/{user_id}/role")
+def update_role(user_id: int, payload: UserRoleUpdate, db: Session = Depends(get_db)) -> dict:
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    user.role = payload.role
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(user)
+    return _read(user)
+
+
+@router.post("/{user_id}/revoke")
+def revoke_user(user_id: int, db: Session = Depends(get_db)) -> dict:
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    user.is_active = False
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"revoked": True, "user": _read(user)}
