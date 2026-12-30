@@ -44,8 +44,19 @@ async def lifespan(_: FastAPI):
     provider_root = Path(settings.providers_dir)
     migration_marker = provider_root / ".legacy-migration-complete"
     if legacy_providers.is_dir() and not migration_marker.exists():
+        if legacy_providers.is_symlink():
+            raise RuntimeError("旧 Provider 目录是符号链接，拒绝自动迁移；请先人工检查")
         provider_root.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(legacy_providers, provider_root, dirs_exist_ok=True)
+
+        def ignore_legacy_symlinks(directory: str, names: list[str]) -> list[str]:
+            return [name for name in names if (Path(directory) / name).is_symlink()]
+
+        shutil.copytree(
+            legacy_providers,
+            provider_root,
+            dirs_exist_ok=True,
+            ignore=ignore_legacy_symlinks,
+        )
         migration_marker.write_text("copied-from-/data/providers\n", encoding="utf-8")
         logger.info("旧 Provider 文件已迁移到独立只读挂载卷")
     tasks.restore()
