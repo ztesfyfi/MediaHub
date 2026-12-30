@@ -4,6 +4,17 @@ MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布
 
 > 当前版本：0.9.0 · 在 0.8.2 的来源管理、可用性检测、远程配置预览、后台任务进度与日志、UC 网盘分享目录、Provider 插件搜索基础上，新增直连片库搜索与直链播放（首页一键搜片、点分集播放、失败换源）。网盘账号接入与网盘直链解析仍在后续阶段。
 
+## Python 依赖管理
+
+依赖声明统一维护在 `pyproject.toml`：
+- 运行依赖位于 `[project].dependencies`，使用 PEP 440 兼容版本范围。
+- 开发工具和测试依赖位于 `[project.optional-dependencies].dev`。
+- 本地开发安装：`pip install -e ".[dev]"`。
+- Docker 构建直接执行 `pip install .`，不再维护第二份依赖清单。
+- GitHub Dependabot 每周检查 Python 依赖和 GitHub Actions 更新；升级通过 PR 和 CI 验证后再合并。
+
+`requirements.txt` 与 `requirements-dev.txt` 已移除，避免多处版本声明漂移。当前采用受约束的兼容版本范围，不是逐依赖哈希锁定；若后续需要完全可复现的逐版本构建，再引入并提交统一生成的 lock 文件。
+
 ## 当前已实现
 
 - FastAPI、SQLite WAL、健康检查和管理员令牌保护（含认证失败限流）。
