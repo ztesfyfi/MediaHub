@@ -35,17 +35,7 @@ jobs:
       - name: 代码风格检查 (ruff)
         run: ruff check app tests provider_runner
       - name: 管理页 JavaScript 语法检查
-        run: |
-          python - <<'PY'
-          import re
-          from pathlib import Path
-          html = Path("app/static/admin.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
-          if len(scripts) != 1:
-              raise SystemExit(f"expected one inline admin script, found {len(scripts)}")
-          Path("/tmp/mediahub-admin.js").write_text(scripts[0], encoding="utf-8")
-          PY
-          node --check /tmp/mediahub-admin.js
+        run: node --check app/static/admin.js
       - name: 单元测试
         run: python -m pytest -q
       - name: Docker 镜像构建验证
