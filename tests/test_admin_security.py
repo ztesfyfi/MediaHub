@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app import db as db_module
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.main import app
 from app.models import AdminAuditLog, AdminTokenState
 
@@ -92,3 +92,50 @@ def test_previous_token_cannot_be_used_after_zero_grace_rotation(client):
     )
     assert rotated.status_code == 200
     assert client.get("/api/v1/admin/security/audit", headers=INITIAL).status_code == 401
+
+
+def test_production_requires_strong_distinct_tokens():
+    valid = Settings(
+        environment="production",
+        admin_token="a" * 64,
+        provider_runner_url="http://provider-runner:8090",
+        provider_runner_token="b" * 64,
+        publish_token="c" * 64,
+    )
+    valid.validate_production_security()
+
+    duplicate = Settings(
+        environment="production",
+        admin_token="a" * 64,
+        provider_runner_url="http://provider-runner:8090",
+        provider_runner_token="a" * 64,
+        publish_token="c" * 64,
+    )
+    with pytest.raises(RuntimeError, match="互不相同"):
+        duplicate.validate_production_security()
+
+    weak = Settings(
+        environment="production",
+        admin_token="short",
+        provider_runner_url="http://provider-runner:8090",
+        provider_runner_token="b" * 64,
+    )
+    with pytest.raises(RuntimeError, match="至少 32"):
+        weak.validate_production_security()
+
+    missing_runner = Settings(
+        environment="production",
+        admin_token="a" * 64,
+        provider_runner_token="b" * 64,
+    )
+    with pytest.raises(RuntimeError, match="Provider Runner 地址"):
+        missing_runner.validate_production_security()
+
+    missing_publish = Settings(
+        environment="production",
+        admin_token="a" * 64,
+        provider_runner_url="http://provider-runner:8090",
+        provider_runner_token="b" * 64,
+    )
+    with pytest.raises(RuntimeError, match="MEDIAHUB_PUBLISH_TOKEN"):
+        missing_publish.validate_production_security()
