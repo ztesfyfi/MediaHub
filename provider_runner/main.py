@@ -76,7 +76,15 @@ def _provider_path(request: ExecuteRequest) -> tuple[Path, Path]:
     resolved_entry = entry.resolve()
     if ROOT not in resolved_dir.parents or resolved_dir not in resolved_entry.parents:
         raise HTTPException(status_code=422, detail="provider path escapes artifact root")
-    if directory.is_symlink() or entry.is_symlink() or not resolved_entry.is_file():
+    path_components = (
+        ROOT / str(request.source_id),
+        ROOT / str(request.source_id) / request.runtime,
+        directory,
+        entry,
+    )
+    if any(component.is_symlink() for component in path_components):
+        raise HTTPException(status_code=404, detail="provider artifact path contains a symlink")
+    if not resolved_entry.is_file():
         raise HTTPException(status_code=404, detail="provider artifact not found")
     digest = hashlib.sha256()
     with resolved_entry.open("rb") as handle:
