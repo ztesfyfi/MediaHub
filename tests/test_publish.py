@@ -208,3 +208,31 @@ def test_runtime_artifact_download_requires_enabled_verified_matching_source(cli
     assert downloaded.content == content
     assert downloaded.headers["etag"] == f'"{hashlib.sha256(content).hexdigest()}"'
     assert client.get(f"/p/wrong/artifacts/{artifact_id}").status_code == 404
+
+
+
+def test_public_subscription_supports_conditional_get(client):
+    add_endpoint("conditional-cache")
+    created = client.post("/api/v1/publish/snapshot", headers=ADMIN)
+    assert created.status_code == 201
+
+    url = "/p/stable-subscription-secret.json"
+    first = client.get(url)
+    assert first.status_code == 200
+    etag = first.headers["etag"]
+    modified = first.headers["last-modified"]
+
+    by_etag = client.get(url, headers={"If-None-Match": etag})
+    assert by_etag.status_code == 304
+    assert by_etag.content == b""
+
+    by_date = client.get(url, headers={"If-Modified-Since": modified})
+    assert by_date.status_code == 304
+    assert by_date.content == b""
+
+    # If-None-Match takes precedence over a future If-Modified-Since value.
+    mismatch = client.get(url, headers={
+        "If-None-Match": '"different"',
+        "If-Modified-Since": "Wed, 31 Dec 2099 23:59:59 GMT",
+    })
+    assert mismatch.status_code == 200
