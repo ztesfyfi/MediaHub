@@ -1,5 +1,6 @@
 """Independent L1/L2 probes for extracted HTTP site endpoints."""
 import json
+import logging
 import time
 from datetime import timedelta
 import xml.etree.ElementTree as ET
@@ -11,6 +12,8 @@ from sqlalchemy.orm import Session
 from app.models import SiteEndpoint, SiteEndpointCheck, utc_now
 from app.services.remote_fetch import fetch_remote_config
 from app.services.url_safety import UnsafeSourceUrl
+
+logger = logging.getLogger("mediahub.site_probe")
 
 
 def _search_url(url: str) -> str:
@@ -125,6 +128,7 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
                   "response_ms": int((time.monotonic() - started) * 1000),
                   "content_type": None, "message": str(exc)[:400]}
     except Exception as exc:
+        logger.exception("站点节点检测异常 site_id=%s level=%s", site.id, level)
         result = {"status": "fail", "level": level, "http_status": None,
                   "response_ms": int((time.monotonic() - started) * 1000),
                   "content_type": None, "message": f"检测异常：{str(exc)[:350]}"}
