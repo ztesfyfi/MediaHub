@@ -38,6 +38,31 @@ class Settings(BaseSettings):
             return self.enable_api_docs
         return not self.is_production
 
+    def validate_production_security(self) -> None:
+        """Fail startup when production secrets are weak, missing or reused."""
+        if not self.is_production:
+            return
+        if len(self.admin_token) < 32:
+            raise RuntimeError("生产环境必须设置至少 32 个字符的 MEDIAHUB_ADMIN_TOKEN")
+        if not self.provider_runner_url:
+            raise RuntimeError("生产环境必须配置独立 Provider Runner 地址")
+        if len(self.provider_runner_token) < 32:
+            raise RuntimeError("生产环境必须设置至少 32 个字符的 MEDIAHUB_PROVIDER_RUNNER_TOKEN")
+        secrets = {
+            "MEDIAHUB_ADMIN_TOKEN": self.admin_token,
+            "MEDIAHUB_PROVIDER_RUNNER_TOKEN": self.provider_runner_token,
+        }
+        if len(self.publish_token) < 32:
+            raise RuntimeError("生产环境必须设置至少 32 个字符的 MEDIAHUB_PUBLISH_TOKEN")
+        secrets["MEDIAHUB_PUBLISH_TOKEN"] = self.publish_token
+        values = list(secrets.values())
+        for index, value in enumerate(values):
+            if any(value == other for other in values[index + 1:]):
+                raise RuntimeError(
+                    "MEDIAHUB_ADMIN_TOKEN、MEDIAHUB_PROVIDER_RUNNER_TOKEN、"
+                    "MEDIAHUB_PUBLISH_TOKEN 必须使用互不相同的随机令牌"
+                )
+
 
 @lru_cache
 def get_settings() -> Settings:
