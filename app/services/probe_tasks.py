@@ -38,16 +38,21 @@ async def run_probe_all(task: TaskRecord, level: str, limit: int) -> None:
 
         for index, source in enumerate(sources, 1):
             result = await probe_source(source.url, level=level)
+            applied = False
             with db_module.SessionLocal() as db:
                 fresh = db.get(Source, source.id)
-                if fresh is not None:
+                # Do not let an in-flight probe overwrite a user's disable/edit action.
+                if fresh is not None and fresh.enabled and fresh.updated_at == source.updated_at:
                     record_check(db, fresh, result)
+                    applied = True
             task.processed = index
-            if result.get("status") == "ok":
+            if applied and result.get("status") == "ok":
                 task.success += 1
             else:
                 task.failed += 1
             detail = result.get("message", "")
+            if not applied:
+                detail = "检测期间来源已变更或停用，未覆盖人工修改"
             tasks.log(
                 task,
                 f"{index}/{task.total} {source.name} → {result.get('status')} "
@@ -69,3 +74,5 @@ async def run_probe_all(task: TaskRecord, level: str, limit: int) -> None:
                 )
         except Exception:  # noqa: BLE001 - checkpoint 失败不能覆盖检测任务结果
             logger.exception("SQLite WAL checkpoint 失败")
+        finally:
+            tasks.release_source_pool()
