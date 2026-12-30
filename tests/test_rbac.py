@@ -114,7 +114,7 @@ def test_unclassified_write_routes_fail_closed():
         })
 
     assert _permission_for(request("/api/v1/new-admin-action", "POST")) == "admin"
-    assert _permission_for(request("/api/v1/new-read-endpoint", "GET")) == "read"
+    assert _permission_for(request("/api/v1/new-read-endpoint", "GET")) == "admin"
     assert _permission_for(request("/api/v1/sources-extra", "POST")) == "admin"
     assert _permission_for(request("/api/v1/sources/1", "PATCH")) == "sources:write"
 
