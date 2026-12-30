@@ -149,73 +149,30 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 
 ## 飞牛 NAS Compose 直接部署
 
-MediaHub 使用 GHCR 镜像部署。容器默认以 UID/GID 10001 非 root 运行；Compose 再启用只读根文件系统、丢弃全部 Linux capabilities、禁止提权，并只给 /data 持久化卷和 /tmp 临时文件系统写权限。
+请直接使用仓库根目录最新的 compose.yaml，不要沿用旧版只有一个 mediahub 服务的 Compose 文件。新版会同时启动 API 和隔离的 Provider Runner，并自动创建持久化卷 mediahub_data、providers_data，以及内部控制网络与 Runner 专用出站网络。
 
-```yaml
-services:
-  mediahub:
-    image: ghcr.io/ztesfyfi/mediahub:latest
-    container_name: mediahub
-    restart: unless-stopped
-    user: "10001:10001"
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
-    cap_drop:
-      - ALL
-    environment:
-      MEDIAHUB_APP_NAME: MediaHub
-      MEDIAHUB_ENVIRONMENT: production
-      MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请设置强随机管理员令牌}
-      MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
-      MEDIAHUB_LOG_LEVEL: INFO
-    ports:
-      # 默认仅监听本机；若需 NAS 局域网直连，改为 NAS 的固定内网 IP。
-      - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
-    volumes:
-      - mediahub_data:/data
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    security_opt:
-      - no-new-privileges:true
+在 Compose 项目目录创建 .env，至少设置：
 
-volumes:
-  mediahub_data:
+```dotenv
+MEDIAHUB_ADMIN_TOKEN=替换为openssl-rand-hex-32生成的强随机令牌
+MEDIAHUB_PROVIDER_RUNNER_TOKEN=替换为另一条独立的openssl-rand-hex-32随机令牌
+MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
+MEDIAHUB_BIND_ADDRESS=127.0.0.1
 ```
 
-在 Compose 项目目录创建 .env，至少设置管理员令牌：
+生成随机令牌：
 
 ```bash
 openssl rand -hex 32
 ```
 
-将输出写入 .env：
-
-```dotenv
-MEDIAHUB_ADMIN_TOKEN=替换为上一步生成的随机值
-MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
-# 仅经本机反向代理/隧道访问时保持默认；局域网直连时填写 NAS 固定内网 IP。
-MEDIAHUB_BIND_ADDRESS=127.0.0.1
-```
-
 部署步骤：
 1. 飞牛「Docker」→「项目」→「新增项目」。
-2. 粘贴 Compose 配置，并在同目录创建 .env。
-3. 若 Cloudflare Tunnel / 反向代理运行在 NAS 主机上，默认回源 http://127.0.0.1:9090；若代理运行在独立容器网络中，请将 MEDIAHUB_BIND_ADDRESS 设置为 NAS 固定内网 IP，并确保防火墙只允许代理/NAS 管理网段访问。
-4. 启动后通过配置的访问入口打开 /admin。
+2. 使用仓库最新的 compose.yaml，并在同目录创建 .env。
+3. Cloudflare Tunnel / 反向代理运行在 NAS 主机时，默认回源 http://127.0.0.1:9090；若代理运行在独立容器网络中，将 MEDIAHUB_BIND_ADDRESS 设置为 NAS 固定内网 IP，并通过防火墙限制来源。
+4. 启动后通过配置入口打开 /admin。Provider Runner 不发布宿主机端口，只能通过 Compose 内部网络访问。
 
-数据库与业务数据保存在 `mediahub_data` 卷；Provider 文件单独保存在 `providers_data` 卷。升级时会把旧 `/data/providers` 文件复制到新卷，旧副本保留，不会自动删除。不要删除这两个卷。
-
-**依赖管理：** 依赖以 pyproject.toml 为唯一事实源，运行依赖与开发依赖分别维护；Dependabot 每周提交更新 PR。requirements.txt 与 requirements-dev.txt 不再维护。
+数据库和业务数据保存在 mediahub_data；插件文件保存在独立 providers_data。两个卷都必须备份，升级时不要删除。旧版 /data/providers 会在首次启动时复制到新卷，旧副本暂时保留。
 
 ## SQLite 单机运行边界
 
