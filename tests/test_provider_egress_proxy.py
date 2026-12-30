@@ -40,7 +40,7 @@ def test_dns_answer_must_be_entirely_public():
         "",
         ("10.0.0.8", 443),
     )
-    assert _validated_addresses([public]) == [public]
+    assert _validated_addresses([public]) == [(2, 1, 6, ("93.184.216.34", 443))]
     with pytest.raises(PermissionError):
         _validated_addresses([public, private])
 
