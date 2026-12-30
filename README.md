@@ -266,6 +266,8 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - `PATCH /api/v1/admin/users/{id}/role`：调整用户角色
 - `POST /api/v1/admin/users/{id}/token/rotate`：立即轮换用户令牌，旧令牌失效
 - `POST /api/v1/admin/users/{id}/revoke`：立即停用用户
+- `POST /api/v1/admin/users/{id}/activate`：恢复已停用用户
+- 系统不允许降级或停用最后一个启用的独立管理员账号
 - 角色：`admin`（全部权限）、`operator`（来源/站点/导入/任务/UC 资源运维）、`publisher`（只读 + 发布/回滚）、`viewer`（只读）
 - 用户令牌只以 SHA-256 哈希形式存储；至少保留一个启用的管理员账号。
 - `GET /health/live`：进程存活检查
