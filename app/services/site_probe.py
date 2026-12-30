@@ -156,8 +156,8 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
         site.consecutive_failures = 0
         site.status = "healthy" if level == "L2" else "degraded"
     elif result["status"] == "unknown":
-        if site.status != "quarantined":
-            site.status = "degraded"
+        # An empty search result is inconclusive, not evidence that a previously
+        # healthy endpoint has stopped working. Preserve its last known state.
     elif result["status"] == "fail":
         if level == "L1":
             site.consecutive_failures += 1
