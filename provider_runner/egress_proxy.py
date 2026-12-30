@@ -202,11 +202,19 @@ async def _handle(
         forwarded_headers = []
         for line in headers:
             name, separator, value = line.partition(b":")
-            if not separator:
+            if (
+                not separator
+                or not name
+                or name.startswith((b" ", b"\\t"))
+                or any(byte <= 32 or byte >= 127 or byte in b'()<>@,;:\\"/[]?={}\\t' for byte in name)
+            ):
                 await _reply(writer, 400, "Bad Request")
                 return
-            lower_name = name.strip().lower()
+            lower_name = name.lower()
             if lower_name == b"host":
+                if host_header is not None:
+                    await _reply(writer, 400, "Bad Request")
+                    return
                 host_header = value.strip().decode("latin-1").lower()
             if lower_name not in {b"proxy-authorization", b"proxy-connection", b"connection"}:
                 forwarded_headers.append(line)
