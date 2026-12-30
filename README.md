@@ -177,7 +177,7 @@ openssl rand -hex 32
 
 ## SQLite 单机运行边界
 
-当前推荐单个 MediaHub 容器、单个 Uvicorn worker、单个 SQLite 数据库文件。SQLite WAL 允许读写并行，但仍只有一个写入者；连接级 busy_timeout=5000 用于缓和短暂写锁竞争，应用进程内还会通过共享提交锁串行化 ORM commit，并在写锁等待达到 250ms 时输出告警。批量检测结束后会尝试执行 WAL checkpoint。进程内锁不能协调多个容器/进程，因此不要扩展 Uvicorn worker 或共享 SQLite 文件。
+当前推荐单个 MediaHub 容器、单个 Uvicorn worker、单个 SQLite 数据库文件。SQLite WAL 允许读写并行，但仍只有一个写入者；连接级 busy_timeout=5000 用于缓和短暂写锁竞争，应用进程内还会通过共享写锁串行化 ORM flush、批量 DML 与 commit，并在写锁等待达到 250ms 时输出告警。来源探测、批量来源修改和生成发布快照共享来源池互斥锁；冲突操作返回 HTTP 409，避免探测中的旧结果覆盖人工修改或发布到半更新状态。探测期间检测到来源已被编辑/停用时会跳过该条结果。批量检测结束后会尝试执行 WAL checkpoint。进程内锁不能协调多个容器/进程，因此不要扩展 Uvicorn worker 或共享 SQLite 文件。
 
 - 批量来源检测按来源串行执行，单次上限由 MEDIAHUB_AUTO_PROBE_LIMIT 控制（默认 200）。
 - Provider 搜索并发上限为 5；不要通过增加 Uvicorn worker 或启动多个副本来扩展 SQLite 写入能力。
