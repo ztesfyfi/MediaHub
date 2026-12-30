@@ -51,6 +51,18 @@ def _release_sqlite_commit_lock(session: Session) -> None:
         _SQLITE_COMMIT_LOCK.release()
 
 
+@event.listens_for(Session, "before_flush")
+def _serialize_sqlite_flush(session: Session, _flush_context, _instances) -> None:
+    if session.new or session.dirty or session.deleted:
+        _acquire_sqlite_commit_lock(session)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _serialize_sqlite_dml(execute_state) -> None:
+    if execute_state.is_insert or execute_state.is_update or execute_state.is_delete:
+        _acquire_sqlite_commit_lock(execute_state.session)
+
+
 @event.listens_for(Session, "before_commit")
 def _serialize_sqlite_commit(session: Session) -> None:
     _acquire_sqlite_commit_lock(session)
