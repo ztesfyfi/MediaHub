@@ -53,6 +53,7 @@ class TaskManager:
         self._tasks: dict[str, TaskRecord] = {}
         self._order: deque[str] = deque()
         self._lock = threading.RLock()
+        self._source_pool_active = False
         self._running: set[asyncio.Task] = set()
 
     def _persist(self, task: TaskRecord) -> None:
@@ -143,10 +144,22 @@ class TaskManager:
             self._trim_persisted()
             return task
 
+    def try_acquire_source_pool(self) -> bool:
+        """Atomically reserve the source pool for one probe or conflicting admin write."""
+        with self._lock:
+            if self._source_pool_active:
+                return False
+            self._source_pool_active = True
+            return True
+
+    def release_source_pool(self) -> None:
+        with self._lock:
+            self._source_pool_active = False
+
     def has_active_probe(self) -> bool:
         """Whether a manual or scheduled source probe currently owns the source pool."""
         with self._lock:
-            return any(
+            return self._source_pool_active or any(
                 task.kind in {"probe-all", "auto-probe-L1"}
                 and task.status in {"pending", "running"}
                 for task in self._tasks.values()
