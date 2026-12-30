@@ -318,6 +318,7 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
             Source.enabled.is_(True),
             Source.status.in_(("active", "candidate")),
             Source.source_type.in_(("cms_xml", "cms_json", "tvbox_config")),
+            ~Source.id.in_(select(SourceSiteLink.source_id)),
         )
         .order_by(Source.quality_score.desc().nullslast(), Source.id.asc())
     ).all())
