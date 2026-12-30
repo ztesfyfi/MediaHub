@@ -66,7 +66,11 @@ def _alembic_config() -> Config:
     return config
 
 
-def _schema_gaps(allowed_missing_tables: set[str] | None = None) -> list[str]:
+def _schema_gaps(
+    allowed_missing_tables: set[str] | None = None,
+    *,
+    skip_latest_indexes: bool = False,
+) -> list[str]:
     """Validate legacy create_all databases before adopting them into Alembic."""
     allowed_missing_tables = allowed_missing_tables or set()
     inspector = inspect(engine)
@@ -90,9 +94,9 @@ def _schema_gaps(allowed_missing_tables: set[str] | None = None) -> list[str]:
         if missing_columns:
             gaps.append(f"{table_name} 缺少字段：{', '.join(missing_columns)}")
 
-        # The final two migrations repair indexes on their own tables. For all
-        # older tables, require the legacy schema to be complete before stamping.
-        if table_name not in latest_tables:
+        # The final migrations can repair indexes on their own tables during
+        # legacy adoption; all older indexes must already be present.
+        if not skip_latest_indexes or table_name not in latest_tables:
             actual_indexes = {item["name"] for item in inspector.get_indexes(table_name)}
             missing_indexes = sorted(
                 index.name for index in table.indexes
@@ -139,7 +143,10 @@ def init_db() -> None:
             "source_site_links",
             "site_endpoint_checks",
         }
-        gaps = _schema_gaps(allowed_missing_tables=latest_tables)
+        gaps = _schema_gaps(
+            allowed_missing_tables=latest_tables,
+            skip_latest_indexes=True,
+        )
         if gaps:
             raise RuntimeError(
                 "检测到无法安全自动接管的旧数据库结构；已停止启动且未修改数据。"
@@ -148,7 +155,21 @@ def init_db() -> None:
             )
 
         latest_missing = latest_tables - table_names
-        if latest_missing:
+        inspector = inspect(engine)
+        latest_index_missing = False
+        for table_name in latest_tables & table_names:
+            expected_indexes = {
+                index.name for index in Base.metadata.tables[table_name].indexes
+                if index.name
+            }
+            actual_indexes = {
+                item["name"] for item in inspector.get_indexes(table_name)
+            }
+            if expected_indexes - actual_indexes:
+                latest_index_missing = True
+                break
+
+        if latest_missing or latest_index_missing:
             # The latest migration files are idempotent for these tables/indexes.
             command.stamp(config, "c9d4e7a1b203")
             command.upgrade(config, "head")
