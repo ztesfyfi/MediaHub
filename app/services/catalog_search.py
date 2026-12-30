@@ -278,7 +278,7 @@ async def _tvbox_sites(source: Source) -> list[dict[str, Any]]:
 
 
 async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
-    """优先使用已通过 L2 的健康节点；节点池尚未建立时兼容旧 Source 数据。"""
+    """优先使用 L2 健康节点；旧版单站 CMS 来源仅作兼容兜底。"""
     endpoint_rows = db.execute(
         select(SiteEndpoint, Source)
         .join(SourceSiteLink, SourceSiteLink.site_id == SiteEndpoint.id)
@@ -294,40 +294,42 @@ async def expand_searchable_sites(db: Session) -> list[dict[str, Any]]:
         .order_by(Source.quality_score.desc().nullslast(), Source.id.asc(), SiteEndpoint.id.asc())
     ).all()
 
-    if endpoint_rows:
-        sites: list[dict[str, Any]] = []
-        seen_endpoints: set[int] = set()
-        for endpoint, source in endpoint_rows:
-            if endpoint.id in seen_endpoints:
-                continue
-            seen_endpoints.add(endpoint.id)
-            sites.append({
-                "source_id": source.id,
-                "source_name": source.name,
-                "site_name": endpoint.name,
-                "api": endpoint.api,
-                "priority": source.quality_score or 0,
-            })
-        return sites[:MAX_SITES]
+    sites: list[dict[str, Any]] = []
+    seen_endpoints: set[int] = set()
+    for endpoint, source in endpoint_rows:
+        if endpoint.id in seen_endpoints:
+            continue
+        seen_endpoints.add(endpoint.id)
+        sites.append({
+            "source_id": source.id,
+            "source_name": source.name,
+            "site_name": endpoint.name,
+            "api": endpoint.api,
+            "priority": source.quality_score or 0,
+        })
 
-    # Compatibility fallback for databases/sources not yet extracted into the
-    # endpoint pool. As soon as a healthy endpoint exists, it becomes authoritative.
+    # Direct single-endpoint CMS sources have no extracted child rows. They
+    # remain a compatibility fallback, but TVBox config sources are not expanded
+    # around an unhealthy or already-extracted node pool.
+    fallback_types = ("cms_xml", "cms_json") if endpoint_rows else (
+        "cms_xml", "cms_json", "tvbox_config"
+    )
     rows = list(db.scalars(
         select(Source)
         .where(
             Source.enabled.is_(True),
             Source.status.in_(("active", "candidate")),
-            Source.source_type.in_(("cms_xml", "cms_json", "tvbox_config")),
+            Source.source_type.in_(fallback_types),
             ~Source.id.in_(select(SourceSiteLink.source_id)),
         )
         .order_by(Source.quality_score.desc().nullslast(), Source.id.asc())
     ).all())
-    sites = []
     for source in rows:
         if source.source_type == "tvbox_config":
             sites.extend(await _tvbox_sites(source))
         else:
             sites.extend(_direct_sites(source))
+
     seen: set[str] = set()
     unique: list[dict[str, Any]] = []
     for site in sites:
