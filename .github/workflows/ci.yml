@@ -59,6 +59,7 @@ jobs:
       - name: 加固容器启动与健康检查
         run: |
           docker volume create mediahub-ci-data
+          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true' EXIT
           docker run -d --name mediahub-ci \
             --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=64m \
@@ -72,7 +73,6 @@ jobs:
             -e MEDIAHUB_ADMIN_TOKEN=ci-only-token \
             -e MEDIAHUB_AUTO_PROBE_ENABLED=false \
             mediahub:ci
-          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18080/health/ready; then
               exit 0
