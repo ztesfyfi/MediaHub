@@ -1,6 +1,8 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from fastapi.testclient import TestClient
+from starlette.requests import Request
+from app.api.dependencies import _permission_for, _client_key
 import pytest
 
 from app import db as db_module
@@ -100,3 +102,28 @@ def test_revoked_user_can_be_reactivated_by_admin(client):
     response = client.post(f"/api/v1/admin/users/{user_id}/activate", headers=ADMIN)
     assert response.status_code == 200
     assert client.get("/api/v1/sources", headers={"X-Admin-Token": token}).status_code == 200
+
+
+def test_unclassified_write_routes_fail_closed():
+    def request(path, method):
+        return Request({
+            "type": "http", "http_version": "1.1", "method": method,
+            "scheme": "http", "path": path, "raw_path": path.encode(),
+            "query_string": b"", "headers": [], "client": ("127.0.0.1", 1234),
+            "server": ("testserver", 80),
+        })
+
+    assert _permission_for(request("/api/v1/new-admin-action", "POST")) == "admin"
+    assert _permission_for(request("/api/v1/new-read-endpoint", "GET")) == "read"
+    assert _permission_for(request("/api/v1/sources-extra", "POST")) == "admin"
+    assert _permission_for(request("/api/v1/sources/1", "PATCH")) == "sources:write"
+
+
+def test_client_key_does_not_trust_spoofed_forwarded_for():
+    req = Request({
+        "type": "http", "http_version": "1.1", "method": "GET",
+        "scheme": "http", "path": "/", "raw_path": b"/",
+        "query_string": b"", "headers": [(b"x-forwarded-for", b"203.0.113.99")],
+        "client": ("192.0.2.10", 1234), "server": ("testserver", 80),
+    })
+    assert _client_key(req) == "192.0.2.10"
