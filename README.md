@@ -122,9 +122,10 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 管理员生成快照：
 `POST /api/v1/publish/snapshot`（需 `X-Admin-Token`）。
 
-只发布同时满足以下条件的来源：已启用、状态为 `active`、质量层级为“优选”、评分不低于 80。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
+发布准入以提取后的 `SiteEndpoint` 为准：`status=healthy`、`api_kind=url`、`searchable=true` 且 `site_type` 为 `0` 或 `1`。Spider/JAR/JS 等插件节点不会进入 TVBox JSON。当前发布条件**不直接检查**上游 `Source.status`、`Source.enabled`、质量层级或评分；来源评分用于来源池质量管理，不是此发布接口的准入门槛。L2 站点探测成功会把端点标记为 `healthy`，因此正常流程下只有完成 L2 搜索验证的 URL 端点可发布。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
 
 - `GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`：TVBox 订阅固定地址，公开读取最新快照。
+- `GET /api/v1/publish/preview`：预览当前准入规则筛选出的站点（最多返回 50 条示例），与实际快照使用同一套筛选逻辑（管理员）。
 - `GET /api/v1/publish/snapshots`：查看历史快照（管理员）。
 - `POST /api/v1/publish/rollback/{snapshot_id}`：从历史快照创建一个新的回滚版本（管理员）。
 
@@ -176,7 +177,7 @@ openssl rand -hex 32
 
 ## SQLite 单机运行边界
 
-当前推荐单个 MediaHub 容器、单个 Uvicorn worker、单个 SQLite 数据库文件。SQLite WAL 允许读写并行，但仍只有一个写入者；连接级 busy_timeout=5000 用于缓和短暂写锁竞争，批量检测结束后会尝试执行 WAL checkpoint。它们不能把 SQLite 变成多写入者数据库。
+当前推荐单个 MediaHub 容器、单个 Uvicorn worker、单个 SQLite 数据库文件。SQLite WAL 允许读写并行，但仍只有一个写入者；连接级 busy_timeout=5000 用于缓和短暂写锁竞争，应用进程内还会通过共享写锁串行化 ORM flush、批量 DML 与 commit，并在写锁等待达到 250ms 时输出告警。来源探测、批量来源修改和生成发布快照共享来源池互斥锁；冲突操作返回 HTTP 409，避免探测中的旧结果覆盖人工修改或发布到半更新状态。探测期间检测到来源已被编辑/停用时会跳过该条结果。批量检测结束后会尝试执行 WAL checkpoint。进程内锁不能协调多个容器/进程，因此不要扩展 Uvicorn worker 或共享 SQLite 文件。
 
 - 批量来源检测按来源串行执行，单次上限由 MEDIAHUB_AUTO_PROBE_LIMIT 控制（默认 200）。
 - Provider 搜索并发上限为 5；不要通过增加 Uvicorn worker 或启动多个副本来扩展 SQLite 写入能力。
@@ -205,7 +206,7 @@ openssl rand -hex 32
 openssl rand -hex 32
 ```
 
-将生成值写入 `MEDIAHUB_PROVIDER_RUNNER_TOKEN`。它必须与管理员令牌不同。**请使用仓库最新的 `compose.yaml`，不要继续使用旧的单容器 Compose 示例。**
+将生成值写入 `MEDIAHUB_PROVIDER_RUNNER_TOKEN`。生产启动会校验管理员令牌和 Runner 令牌均不少于 32 个字符，且与 `MEDIAHUB_PUBLISH_TOKEN`（如配置）彼此不同；缺少 Runner 地址/令牌、使用弱令牌或复用令牌都会拒绝启动。**请使用仓库最新的 `compose.yaml`，不要继续使用旧的单容器 Compose 示例。**
 
 ## 安全边界与后续加固
 

@@ -191,40 +191,45 @@ def import_sources_from_text(
 
 @router.post("/bulk-action")
 def bulk_source_action(payload: SourceBulkActionRequest, db: Session = Depends(get_db)) -> dict:
-    sources = list(db.scalars(select(Source).where(Source.id.in_(payload.ids))).all())
-    found = {source.id for source in sources}
-    missing = sorted(set(payload.ids) - found)
+    if not tasks.try_acquire_source_pool():
+        raise HTTPException(status_code=409, detail="来源检测或发布操作正在执行，请稍后重试")
+    try:
+        sources = list(db.scalars(select(Source).where(Source.id.in_(payload.ids))).all())
+        found = {source.id for source in sources}
+        missing = sorted(set(payload.ids) - found)
 
-    if payload.action == "enable":
-        for source in sources:
-            source.enabled = True
-            if source.status == "disabled":
-                source.status = "candidate"
-        updated = len(sources)
-        deleted = 0
-    elif payload.action == "quarantine":
-        for source in sources:
-            source.status = "quarantined"
-            source.enabled = True
-        updated = len(sources)
-        deleted = 0
-    else:
-        for source in sources:
-            db.query(Source).filter(Source.duplicate_of == source.id).update(
-                {Source.duplicate_of: None}, synchronize_session=False
-            )
-            db.delete(source)
-        updated = 0
-        deleted = len(sources)
+        if payload.action == "enable":
+            for source in sources:
+                source.enabled = True
+                if source.status == "disabled":
+                    source.status = "candidate"
+            updated = len(sources)
+            deleted = 0
+        elif payload.action == "quarantine":
+            for source in sources:
+                source.status = "quarantined"
+                source.enabled = True
+            updated = len(sources)
+            deleted = 0
+        else:
+            for source in sources:
+                db.query(Source).filter(Source.duplicate_of == source.id).update(
+                    {Source.duplicate_of: None}, synchronize_session=False
+                )
+                db.delete(source)
+            updated = 0
+            deleted = len(sources)
 
-    db.commit()
-    return {
-        "action": payload.action,
-        "requested": len(payload.ids),
-        "updated": updated,
-        "deleted": deleted,
-        "missing_ids": missing,
-    }
+        db.commit()
+        return {
+            "action": payload.action,
+            "requested": len(payload.ids),
+            "updated": updated,
+            "deleted": deleted,
+            "missing_ids": missing,
+        }
+    finally:
+        tasks.release_source_pool()
 
 
 @router.get("/{source_id}", response_model=SourceRead)
@@ -248,12 +253,17 @@ async def probe_single_source(
     db: Session = Depends(get_db),
 ) -> ProbeResult:
     """对单个来源执行可用性检测并记录结果。"""
-    source = db.get(Source, source_id)
-    if source is None:
-        raise HTTPException(status_code=404, detail="来源不存在")
-    result = await probe_source(source.url, level=level)
-    _record_check(db, source, result)
-    return ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True)
+    if not tasks.try_acquire_source_pool():
+        raise HTTPException(status_code=409, detail="来源检测或发布操作正在执行")
+    try:
+        source = db.get(Source, source_id)
+        if source is None:
+            raise HTTPException(status_code=404, detail="来源不存在")
+        result = await probe_source(source.url, level=level)
+        _record_check(db, source, result)
+        return ProbeResult(**result, quality_score=source.quality_score, quality_tier=source.quality_tier, recorded=True)
+    finally:
+        tasks.release_source_pool()
 
 
 @router.post("/probe-all", status_code=status.HTTP_202_ACCEPTED)
@@ -266,10 +276,16 @@ async def probe_all_sources(
     处理进度与逐条日志可通过 /api/v1/tasks/{task_id} 轮询查看，
     也会实时写入服务日志（docker logs 可见）。
     """
-    task = tasks.create(kind="probe-all", total=0)
-    tasks.log(task, f"已提交批量检测任务（等级 {level}，上限 {limit}）")
-    tasks.spawn(run_probe_all(task, level, limit))
-    return {"task_id": task.id, "status": task.status, "total": task.total}
+    if not tasks.try_acquire_source_pool():
+        raise HTTPException(status_code=409, detail="已有来源检测或发布操作正在执行")
+    try:
+        task = tasks.create(kind="probe-all", total=0)
+        tasks.log(task, f"已提交批量检测任务（等级 {level}，上限 {limit}）")
+        tasks.spawn(run_probe_all(task, level, limit))
+        return {"task_id": task.id, "status": task.status, "total": task.total}
+    except Exception:
+        tasks.release_source_pool()
+        raise
 
 
 @router.patch("/{source_id}", response_model=SourceRead)

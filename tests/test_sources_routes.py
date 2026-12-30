@@ -146,3 +146,24 @@ def test_bulk_import_text_creates_candidates_and_reports_duplicates(client):
     imported = next(row for row in listed.json() if row["url"] == "https://example.com/new.json")
     assert imported["status"] == "candidate"
     assert imported["source_group"] == "测试清单"
+
+
+def test_source_pool_rejects_overlapping_probe_and_bulk_mutation(client):
+    from app.services.tasks import tasks
+
+    assert tasks.try_acquire_source_pool()
+    try:
+        bulk_probe = client.post("/api/v1/sources/probe-all", headers=H)
+        assert bulk_probe.status_code == 409
+
+        single_probe = client.post("/api/v1/sources/1/probe", headers=H)
+        assert single_probe.status_code == 409
+
+        bulk_action = client.post(
+            "/api/v1/sources/bulk-action",
+            headers=H,
+            json={"action": "enable", "ids": [1]},
+        )
+        assert bulk_action.status_code == 409
+    finally:
+        tasks.release_source_pool()

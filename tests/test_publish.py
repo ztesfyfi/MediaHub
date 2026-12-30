@@ -83,6 +83,24 @@ def test_publish_only_l2_healthy_searchable_endpoints_and_stable_snapshot(client
     assert unchanged_by_date.status_code == 304
 
 
+
+def test_publish_preview_uses_same_endpoint_admission_rules(client):
+    add_endpoint("eligible")
+    add_endpoint("degraded-preview", status="degraded")
+    add_endpoint("non-searchable-preview", searchable=False)
+    add_endpoint("plugin-preview", site_type=3, api_kind="plugin")
+
+    preview = client.get("/api/v1/publish/preview", headers=ADMIN)
+
+    assert preview.status_code == 200
+    data = preview.json()
+    assert data["source_count"] == 1
+    assert [site["name"] for site in data["sites"]] == ["eligible"]
+    assert data["eligibility_policy"]["source_quality_score_is_gate"] is False
+    assert data["eligibility_policy"]["source_status_is_gate"] is False
+    assert client.get("/api/v1/publish/preview").status_code == 401
+
+
 def test_admin_publish_status_reports_dashboard_summary(client):
     add_endpoint("healthy-dashboard")
     add_endpoint("failed-dashboard", status="degraded")
@@ -224,3 +242,14 @@ def test_runtime_artifact_download_requires_enabled_verified_matching_source(cli
     assert downloaded.content == content
     assert downloaded.headers["etag"] == f'"{hashlib.sha256(content).hexdigest()}"'
     assert client.get(f"/p/wrong/artifacts/{artifact_id}").status_code == 404
+
+
+def test_snapshot_creation_returns_409_during_source_probe(client):
+    from app.services.tasks import tasks
+
+    assert tasks.try_acquire_source_pool()
+    try:
+        response = client.post("/api/v1/publish/snapshot", headers=ADMIN)
+        assert response.status_code == 409
+    finally:
+        tasks.release_source_pool()
