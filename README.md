@@ -26,7 +26,7 @@ MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布
 - TVBox 配置字段识别：sites、parses、doh、rules、lives、headers、spider、wallpaper、logo、ads。
 - 支持识别 `csp_XXX` 自定义爬虫 API，不再误判为普通 URL。
 - 远程配置预览 API：模拟 okhttp User-Agent，限制重定向、端口、响应大小和超时；DNS 解析结果必须全部为公网地址。
-- Spider/JAR/JS/ext 不会在 NAS 服务端执行。
+- TVBox Spider/JAR/JS/ext 不会作为配置内容直接执行；管理员明确安装的 Provider JAR/Python 只会交给独立 Provider Runner 执行。
 - **处理过程展示**：批量检测转为后台任务，管理页实时展示进度条与逐条处理日志；同样日志会输出到容器日志，可用 `docker logs` 查看。
 - Alembic 数据库迁移基础设施；生产环境默认关闭 `/docs`。
 
@@ -149,73 +149,30 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 
 ## 飞牛 NAS Compose 直接部署
 
-MediaHub 使用 GHCR 镜像部署。容器默认以 UID/GID 10001 非 root 运行；Compose 再启用只读根文件系统、丢弃全部 Linux capabilities、禁止提权，并只给 /data 持久化卷和 /tmp 临时文件系统写权限。
+请直接使用仓库根目录最新的 compose.yaml，不要沿用旧版只有一个 mediahub 服务的 Compose 文件。新版会同时启动 API 和隔离的 Provider Runner，并自动创建持久化卷 mediahub_data、providers_data，以及内部控制网络与 Runner 专用出站网络。
 
-```yaml
-services:
-  mediahub:
-    image: ghcr.io/ztesfyfi/mediahub:latest
-    container_name: mediahub
-    restart: unless-stopped
-    user: "10001:10001"
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=64m
-    cap_drop:
-      - ALL
-    environment:
-      MEDIAHUB_APP_NAME: MediaHub
-      MEDIAHUB_ENVIRONMENT: production
-      MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请设置强随机管理员令牌}
-      MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
-      MEDIAHUB_LOG_LEVEL: INFO
-    ports:
-      # 默认仅监听本机；若需 NAS 局域网直连，改为 NAS 的固定内网 IP。
-      - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
-    volumes:
-      - mediahub_data:/data
-    healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    security_opt:
-      - no-new-privileges:true
+在 Compose 项目目录创建 .env，至少设置：
 
-volumes:
-  mediahub_data:
+```dotenv
+MEDIAHUB_ADMIN_TOKEN=替换为openssl-rand-hex-32生成的强随机令牌
+MEDIAHUB_PROVIDER_RUNNER_TOKEN=替换为另一条独立的openssl-rand-hex-32随机令牌
+MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
+MEDIAHUB_BIND_ADDRESS=127.0.0.1
 ```
 
-在 Compose 项目目录创建 .env，至少设置管理员令牌：
+生成随机令牌：
 
 ```bash
 openssl rand -hex 32
 ```
 
-将输出写入 .env：
-
-```dotenv
-MEDIAHUB_ADMIN_TOKEN=替换为上一步生成的随机值
-MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
-# 仅经本机反向代理/隧道访问时保持默认；局域网直连时填写 NAS 固定内网 IP。
-MEDIAHUB_BIND_ADDRESS=127.0.0.1
-```
-
 部署步骤：
 1. 飞牛「Docker」→「项目」→「新增项目」。
-2. 粘贴 Compose 配置，并在同目录创建 .env。
-3. 若 Cloudflare Tunnel / 反向代理运行在 NAS 主机上，默认回源 http://127.0.0.1:9090；若代理运行在独立容器网络中，请将 MEDIAHUB_BIND_ADDRESS 设置为 NAS 固定内网 IP，并确保防火墙只允许代理/NAS 管理网段访问。
-4. 启动后通过配置的访问入口打开 /admin。
+2. 使用仓库最新的 compose.yaml，并在同目录创建 .env。
+3. Cloudflare Tunnel / 反向代理运行在 NAS 主机时，默认回源 http://127.0.0.1:9090；若代理运行在独立容器网络中，将 MEDIAHUB_BIND_ADDRESS 设置为 NAS 固定内网 IP，并通过防火墙限制来源。
+4. 启动后通过配置入口打开 /admin。Provider Runner 不发布宿主机端口，只能通过 Compose 内部网络访问。
 
-数据库、Provider 产物和运行数据均保存在 /data 具名卷；不要删除该卷。只读根文件系统不会限制该卷写入。
-
-**依赖管理：** 依赖以 pyproject.toml 为唯一事实源，运行依赖与开发依赖分别维护；Dependabot 每周提交更新 PR。requirements.txt 与 requirements-dev.txt 不再维护。
+数据库和业务数据保存在 mediahub_data；插件文件保存在独立 providers_data。两个卷都必须备份，升级时不要删除。旧版 /data/providers 会在首次启动时复制到新卷，旧副本暂时保留。
 
 ## SQLite 单机运行边界
 
@@ -225,11 +182,32 @@ MEDIAHUB_BIND_ADDRESS=127.0.0.1
 - Provider 搜索并发上限为 5；不要通过增加 Uvicorn worker 或启动多个副本来扩展 SQLite 写入能力。
 - 若持续出现 database is locked、管理操作写入超时，或单次写事务等待明显超过 5 秒，应先降低后台任务频率/批次，再评估迁移 PostgreSQL；不要在多个容器间共享 SQLite 文件。
 
+## Provider Runner 隔离执行（0.9.1）
+
+仓库的 `compose.yaml` 现在会同时启动 MediaHub API 和独立的 `provider-runner`：
+
+- 主应用 UID 10001；Runner UID 10002。Runner 不挂载 `mediahub_data`，只以只读方式挂载独立的 `providers_data`。
+- Runner 没有宿主机端口映射，只在 Compose 私有控制网络提供内部执行 API；API 使用独立的 `MEDIAHUB_PROVIDER_RUNNER_TOKEN` 认证。
+- Runner 的只读根文件系统、临时 `/tmp`、默认 Docker seccomp、cap-drop ALL、no-new-privileges、768 MiB 内存、1 CPU、64 PID 上限，与子进程 CPU/文件大小/文件描述符限制共同生效。
+- 单次插件运行最多 60 秒；stdout 2 MiB、stderr 64 KiB；超时或超限会杀死整个进程组。Runner 同时最多执行 2 个 Provider。
+- Provider Runner 通过单独的 bridge 网络访问公开站点；主应用和 Runner 不共享默认网络。**目前没有目的 IP/域名级出站 allowlist**，管理员仍应只启用可信插件，并在 NAS/路由器防火墙上按需限制 Runner 的出站访问。
+- Runner 容器仍能读取 `providers_data` 卷中的所有 Provider 文件（只读），并非每个插件一个独立容器/UID；它是明显强于主进程内执行的容器隔离边界，但不应视为抵御宿主机内核漏洞的绝对沙箱。
+
+首次升级时，主应用会把旧 `/data/providers` 内容复制到独立 `providers_data` 卷，并保留旧文件作为回滚副本。不要手动删除旧目录，直到确认新 Runner 正常验证并运行原有 Provider。
+
+在 `.env` 中新增独立随机密钥：
+
+```bash
+openssl rand -hex 32
+```
+
+将生成值写入 `MEDIAHUB_PROVIDER_RUNNER_TOKEN`。它必须与管理员令牌不同。**请使用仓库最新的 `compose.yaml`，不要继续使用旧的单容器 Compose 示例。**
+
 ## 安全边界与后续加固
 
 - 管理员令牌首次由 `MEDIAHUB_ADMIN_TOKEN` 引导；首次在线轮换后，数据库只保存 SHA-256 哈希，当前令牌优先于环境变量。轮换 API 可设置 0–300 秒旧令牌宽限期（默认 60 秒），新令牌只在响应中显示一次。请安全保存新令牌；丢失后需通过数据库恢复流程处理。
 - 管理操作审计日志记录管理 API 路径、方法、HTTP 状态、客户端 IP、User-Agent 和认证结果，不记录令牌、请求头、请求体或 URL 查询参数。日志通过管理员 API 读取；当前不提供 Web UI 删除/修改审计记录。
-- **Provider 执行边界：** 当前启用的 JAR/Python Provider 会在 MediaHub 容器内以应用 UID 10001 启动子进程，并非“只做静态验证”。子进程与主应用共享容器网络和 `/data` 卷，可能读取/修改数据库及插件目录；超时、输出大小和 Java 堆内存限制不构成 OS 沙箱。只启用自己审查并信任的产物，不要把不可信第三方插件作为可执行插件启用。若未来开放外部插件生态，必须先迁移到独立临时容器/沙箱，使用独立低权限 UID、只读代码卷、最小数据挂载、默认禁网/受控 egress、CPU/内存/PID 限额及 seccomp。
+- **Provider 执行边界：** JAR/Python Provider 已移入独立 Runner 容器，具体边界和仍存在的出站网络限制见上方「Provider Runner 隔离执行」。只启用自己审查并信任的产物。
 
 ## 参考项目与演进方向
 
@@ -254,7 +232,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 不承诺“全网自动发现”；采集范围由用户提供的上游清单和可访问的公开配置决定。
 - 探活采用分层结果：网络可达不等于站点内容有效，更不等于媒体能播放。
 - 失败分级并保留历史；网络环境不支持 IPv6、临时限流、远端 5xx 等不确定结果不直接永久删除。
-- 远程内容视为不可信数据；Spider/JAR/JS/ext 默认静态托管，不在 NAS 后端执行。
+- 远程内容视为不可信数据；TVBox 配置中的 Spider/JAR/JS/ext 不会自动执行，只有管理员明确安装并启用的 Provider 才进入独立 Runner。
 - 网盘令牌、提取码等敏感信息加密保存；输出链接支持独立访问令牌和撤销。
 - 先完善 SQLite 单机架构和迁移，再考虑 PostgreSQL/任务队列；不为了追求“微服务”增加飞牛 NAS 部署复杂度。
 
@@ -327,7 +305,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 搜索 API：`GET /api/v1/search?keyword=片名&runtime=python|jar&page=1&media_type=all|movie|tv`；详情/剧集 API：`GET /api/v1/detail?source_id=来源ID&detail_id=站点条目ID&runtime=python|jar`。
 - 每次搜索只调用请求指定的运行时，不跨栈 fallback；最多 32 个站点、每站最多 200 条、单站超时隔离、并发上限 5。
 - 同名、同年份、同媒体类型的结果合并为一条影片记录，同时保留各资源站 detail_id 和网盘资源定位信息。
-- Provider 文件保存在持久化目录 `/data/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
+- Provider 文件保存在独立持久化目录 `/providers/{source_id}/{runtime}/{version}/`，上传限制 50 MiB；JAR 使用 Java 21，进程堆内存限制 128 MiB。
 - 当前已实现搜索、资源结果展示和 Provider 详情/剧集查询。Provider 插件返回的是网盘分享链接，网盘官方授权与真实播放地址解析仍是后续阶段；直连源的直链播放见上文「直连片库搜索与播放」。
 
 
@@ -343,4 +321,4 @@ TVBox 的 HTTP CMS 节点订阅与 Provider 插件运行时配置分开发布，
 - 搜索调用仍使用显式 runtime：`GET /api/v1/search?keyword=片名&runtime=jar` 或 `runtime=python`；详情接口同样必须指定 runtime。
 - 上传产物不会自动启用。必须先通过 Provider 协议验证，再由管理员主动启用。
 
-安全提示：JAR/Python 是可执行代码。当前进程隔离、超时、输出大小限制和 Java 堆内存限制不等同于完整操作系统沙箱；只启用自己信任的产物。
+安全提示：JAR/Python 是可执行代码。它们由独立 `provider-runner` 容器执行，不与主应用共享数据库卷；Runner 使用 UID 10002、只读 Provider 卷、只读根文件系统、默认 seccomp、丢弃全部 capabilities、no-new-privileges、CPU/内存/PID 限额、进程级资源限制、超时和输出上限。Runner 没有 Docker Socket、宿主机目录或主数据库挂载。

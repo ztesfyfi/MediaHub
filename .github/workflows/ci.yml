@@ -31,9 +31,9 @@ jobs:
       - name: 依赖冲突检查
         run: python -m pip check
       - name: 编译检查
-        run: python -m compileall -q app tests
+        run: python -m compileall -q app tests provider_runner
       - name: 代码风格检查 (ruff)
-        run: ruff check app tests
+        run: ruff check app tests provider_runner
       - name: 管理页 JavaScript 语法检查
         run: |
           python - <<'PY'
@@ -55,11 +55,13 @@ jobs:
       - name: Docker Compose 配置校验
         env:
           MEDIAHUB_ADMIN_TOKEN: ci-only-token
+          MEDIAHUB_PROVIDER_RUNNER_TOKEN: ci-only-runner-token
         run: docker compose config --quiet
       - name: 加固容器启动与健康检查
         run: |
           docker volume create mediahub-ci-data
-          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true' EXIT
+          docker volume create mediahub-ci-providers
+          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker rm -f mediahub-provider-runner-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true; docker volume rm mediahub-ci-providers >/dev/null 2>&1 || true' EXIT
           docker run -d --name mediahub-ci \
             --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=64m \
@@ -80,4 +82,30 @@ jobs:
             sleep 1
           done
           docker logs mediahub-ci
+          exit 1
+
+      - name: Provider Runner 加固启动与健康检查
+        run: |
+          docker volume create mediahub-ci-providers
+          trap 'docker rm -f mediahub-provider-runner-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-providers >/dev/null 2>&1 || true' EXIT
+          docker run -d --name mediahub-provider-runner-ci \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=128m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --user 10002:10002 \
+            --pids-limit 64 \
+            --memory 768m \
+            --cpus 1.0 \
+            -p 127.0.0.1:18081:8090 \
+            -v mediahub-ci-providers:/providers:ro \
+            -e PROVIDER_RUNNER_TOKEN=ci-only-runner-token \
+            mediahub:ci uvicorn provider_runner.main:app --host 0.0.0.0 --port 8090 --workers 1
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18081/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mediahub-provider-runner-ci
           exit 1
