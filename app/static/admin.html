@@ -847,7 +847,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         const rollback=document.createElement("button");rollback.className="secondary";rollback.style.width="auto";rollback.textContent="回滚到此版";
         rollback.addEventListener("click",async()=>{
           if(!window.confirm("将历史版本 v"+row.version+" 作为新版本重新发布？"))return;
-          try{const result=await api("/api/v1/publish/rollback/"+row.id,{method:"POST"});$("publishResult").textContent="已创建回滚版本 v"+result.version;loadPublishSnapshots();}
+          try{const result=await api("/api/v1/publish/rollback/"+row.id,{method:"POST"});await loadPublishStatus();$("publishResult").textContent="已创建回滚版本 v"+result.version+"。订阅地址："+$("pubUrl").textContent;loadPublishSnapshots();loadDashboard();}
           catch(error){$("publishResult").textContent="回滚失败："+error.message;}
         });
         td.appendChild(rollback);tr.appendChild(td);body.appendChild(tr);
