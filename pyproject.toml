@@ -8,7 +8,7 @@ version = "0.9.0"
 description = "Personal media source aggregation and publishing service"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "fastapi~=0.115.0",
+  "fastapi~=0.168.5",
   "uvicorn[standard]~=0.34.0",
   "SQLAlchemy~=2.0.0",
   "pydantic-settings~=2.7.0",
