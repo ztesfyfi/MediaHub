@@ -48,3 +48,36 @@ def test_dns_answer_must_be_entirely_public():
 def test_reserved_and_link_local_addresses_are_not_global():
     for address in ("127.0.0.1", "169.254.169.254", "192.168.1.1", "100.64.0.1", "::1", "fc00::1"):
         assert not ipaddress.ip_address(address).is_global
+
+
+
+@pytest.mark.asyncio
+async def test_unlisted_http_destination_is_rejected_before_dns(monkeypatch):
+    import asyncio
+
+    from provider_runner import egress_proxy
+
+    async def unexpected_dns(*_args, **_kwargs):
+        raise AssertionError("unlisted destinations must be rejected before DNS")
+
+    monkeypatch.setattr(egress_proxy, "_connect_public", unexpected_dns)
+
+    async def handle(reader, writer):
+        await egress_proxy._handle(reader, writer, [])
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(
+            b"GET http://example.com/video HTTP/1.1\r\n"
+            b"Host: example.com\r\n\r\n"
+        )
+        await writer.drain()
+        response = await reader.read()
+        writer.close()
+        await writer.wait_closed()
+        assert response.startswith(b"HTTP/1.1 403 Forbidden\r\n")
+    finally:
+        server.close()
+        await server.wait_closed()
