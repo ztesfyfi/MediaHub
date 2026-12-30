@@ -41,6 +41,11 @@
     <div class="toolbar"><input id="tokenInput" type="password" placeholder="管理员令牌" autocomplete="off" style="max-width:220px"><button id="tokenButton" class="secondary" type="button">保存令牌</button><button id="refreshButton" type="button">刷新</button></div>
   </header>
 
+  <section class="panel" id="publishStatus" style="margin-top:12px" aria-live="polite">
+    <div class="top"><strong id="pubVersion">等待读取发布状态…</strong><button id="copyPubUrl" class="secondary" type="button" style="width:auto">复制订阅地址</button></div>
+    <code id="pubUrl" style="display:block;margin-top:10px;overflow-wrap:anywhere">请先保存管理员令牌</code>
+  </section>
+
   <section class="panel" id="dashboardPanel">
     <div class="top"><div><h2>运行状态</h2><div class="muted">发布版本、来源质量与自动检测概况</div></div><div class="toolbar"><span id="authStatus" class="chip">未登录</span><button id="dashboardRefresh" class="secondary" type="button" style="width:auto">刷新状态</button></div></div>
     <div class="dashboard">
@@ -224,6 +229,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
     loadSchedulerStatus();
     loadTaskHistory();
     loadPublishSnapshots();
+    loadPublishStatus();
   }
   $("tokenButton").addEventListener("click", setToken);
   $("refreshButton").addEventListener("click", loadSources);
@@ -253,6 +259,41 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       $("schedulerStatus").textContent = "自动检测设置读取失败：" + error.message;
     }
   }
+  async function loadPublishStatus() {
+    try {
+      const [rows, publish] = await Promise.all([
+        api("/api/v1/publish/snapshots?limit=1"),
+        api("/api/v1/publish/status")
+      ]);
+      if (!rows.length) {
+        $("pubVersion").textContent = "尚未发布";
+        $("pubUrl").textContent = "";
+        $("copyPubUrl").disabled = true;
+        return;
+      }
+      const latest = rows[0];
+      $("pubVersion").textContent = "当前版本：v" + latest.version + " · " +
+        (latest.created_at ? new Date(latest.created_at).toLocaleString() : "时间未知");
+      const url = publish.subscription_path ? location.origin + publish.subscription_path : "";
+      $("pubUrl").textContent = url || "未配置 MEDIAHUB_PUBLISH_TOKEN";
+      $("copyPubUrl").disabled = !url;
+    } catch (error) {
+      $("pubVersion").textContent = "读取失败：" + error.message;
+      $("pubUrl").textContent = "";
+      $("copyPubUrl").disabled = true;
+    }
+  }
+  $("copyPubUrl").addEventListener("click", async () => {
+    const value = $("pubUrl").textContent;
+    if (!value.startsWith("http")) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      $("pubVersion").textContent += " · 已复制";
+    } catch (_) {
+      $("pubVersion").textContent = "复制失败，请手动选择订阅地址";
+    }
+  });
+
   async function loadDashboard() {
     try {
       const [publish, pool, scheduler, tasks] = await Promise.all([
@@ -658,9 +699,22 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
           finally { probeBtn.disabled = false; probeBtn.textContent = "检测"; }
         });
         action.appendChild(probeBtn);
-        const stateBtn = document.createElement("button"); stateBtn.className = "secondary"; stateBtn.textContent = row.status === "quarantined" || row.status === "disabled" ? "启用" : "隔离";
-        stateBtn.addEventListener("click", async () => { stateBtn.disabled = true; try { await api("/api/v1/sources/" + row.id, {method:"PATCH",body:JSON.stringify({status:stateBtn.textContent === "启用" ? "candidate" : "quarantined"})}); await loadSources(); } catch(error) { $("probeResult").textContent = "状态更新失败：" + error.message; } finally { stateBtn.disabled = false; } });
-        action.appendChild(stateBtn);
+        const enableBtn = document.createElement("button"); enableBtn.className = "secondary"; enableBtn.textContent = "启用";
+        enableBtn.disabled = row.status !== "quarantined" && row.status !== "disabled" && row.enabled !== false;
+        enableBtn.addEventListener("click", async () => {
+          enableBtn.disabled = true;
+          try { await api("/api/v1/sources/" + row.id, {method:"PATCH",body:JSON.stringify({status:"candidate"})}); await loadSources(); }
+          catch(error) { $("probeResult").textContent = "启用失败：" + error.message; enableBtn.disabled = false; }
+        });
+        action.appendChild(enableBtn);
+        const quarantineBtn = document.createElement("button"); quarantineBtn.className = "secondary"; quarantineBtn.textContent = "隔离";
+        quarantineBtn.disabled = row.status === "quarantined";
+        quarantineBtn.addEventListener("click", async () => {
+          quarantineBtn.disabled = true;
+          try { await api("/api/v1/sources/" + row.id, {method:"PATCH",body:JSON.stringify({status:"quarantined"})}); await loadSources(); }
+          catch(error) { $("probeResult").textContent = "隔离失败：" + error.message; quarantineBtn.disabled = false; }
+        });
+        action.appendChild(quarantineBtn);
         if (row.status !== "active" && row.quality_tier === "优选") {
           const approve = document.createElement("button"); approve.textContent = "加入正式池";
           approve.addEventListener("click", async () => {
@@ -793,7 +847,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
         const rollback=document.createElement("button");rollback.className="secondary";rollback.style.width="auto";rollback.textContent="回滚到此版";
         rollback.addEventListener("click",async()=>{
           if(!window.confirm("将历史版本 v"+row.version+" 作为新版本重新发布？"))return;
-          try{const result=await api("/api/v1/publish/rollback/"+row.id,{method:"POST"});$("publishResult").textContent="已创建回滚版本 v"+result.version;loadPublishSnapshots();}
+          try{const result=await api("/api/v1/publish/rollback/"+row.id,{method:"POST"});await loadPublishStatus();$("publishResult").textContent="已创建回滚版本 v"+result.version+"。订阅地址："+$("pubUrl").textContent;loadPublishSnapshots();loadDashboard();}
           catch(error){$("publishResult").textContent="回滚失败："+error.message;}
         });
         td.appendChild(rollback);tr.appendChild(td);body.appendChild(tr);
@@ -809,7 +863,10 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
       if(failedCount>0 && !window.confirm("检测到 "+failedCount+" 个最近 L1 失败的站点。它们不会进入本次健康发布快照，仍要继续发布吗？"))return;
       button.disabled=true;button.textContent="生成中…";
       const result=await api("/api/v1/publish/snapshot",{method:"POST"});
-      $("publishResult").textContent="发布成功：v"+result.version+"，收录 "+result.source_count+" 个站点。";
+      await loadPublishStatus();
+      const subscriptionUrl = $("pubUrl").textContent;
+      $("publishResult").textContent = "发布成功：v" + result.version + "，收录 " + result.source_count + " 个站点。" +
+        (subscriptionUrl.startsWith("http") ? " 订阅地址：" + subscriptionUrl : "（" + subscriptionUrl + "）");
       loadPublishSnapshots();loadDashboard();
     } catch(error){$("publishResult").textContent="发布失败："+error.message;}
     finally{button.disabled=false;button.textContent="一键生成并发布最新快照";}
@@ -817,7 +874,7 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   $("publishRefreshButton").addEventListener("click",loadPublishSnapshots);
 
 
-  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
+  if (getToken()) { setNotice("已登录：当前会话已保存管理员令牌。"); loadPublishStatus(); loadDashboard(); loadSources(); loadUCShareLibrary(); loadPublishSnapshots(); loadSchedulerStatus(); loadTaskHistory(); }
   else setNotice("请在右上角输入管理员令牌并点击“保存令牌”。");
 })();
 </script>
