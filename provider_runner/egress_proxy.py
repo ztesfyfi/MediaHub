@@ -177,6 +177,7 @@ async def _handle(
                 await _reply(writer, 400, "Bad Request")
                 return
             if port != 443 or not _allowed_host(host, rules):
+                print(f"egress denied CONNECT host={host!r} port={port} allowlist={rules!r}", flush=True)
                 await _reply(writer, 403, "Forbidden")
                 return
             remote_reader, remote_writer = await _connect_public(host, port)
@@ -243,7 +244,8 @@ async def _handle(
         )
         await remote_writer.drain()
         await _tunnel(reader, writer, remote_reader, remote_writer)
-    except PermissionError:
+    except PermissionError as exc:
+        print(f"egress denied: {exc}", flush=True)
         await _reply(writer, 403, "Forbidden")
     except (ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
         await _reply(writer, 400, "Bad Request")
