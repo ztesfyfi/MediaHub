@@ -30,6 +30,7 @@ VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
 ACTIONS = {"search", "detail", "resolve"}
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+_execution_slots = asyncio.Semaphore(2)
 
 
 class ExecuteRequest(BaseModel):
@@ -112,6 +113,17 @@ async def _execute(request: ExecuteRequest, directory: Path, entry: Path) -> dic
         "TMPDIR": "/tmp",
         "JAVA_TOOL_OPTIONS": "-Djava.io.tmpdir=/tmp",
     }
+    async def read_limited(stream: asyncio.StreamReader, limit: int) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while chunk := await stream.read(65536):
+            total += len(chunk)
+            if total > limit:
+                raise ValueError("provider output limit exceeded")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    process = None
     try:
         process = await asyncio.create_subprocess_exec(
             *command,
@@ -124,18 +136,44 @@ async def _execute(request: ExecuteRequest, directory: Path, entry: Path) -> dic
             start_new_session=True,
             preexec_fn=_limits,
         )
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(payload), timeout=request.timeout_seconds
+        process.stdin.write(payload)
+        await process.stdin.drain()
+        process.stdin.close()
+        stdout_task = asyncio.create_task(read_limited(process.stdout, MAX_RESPONSE_BYTES))
+        stderr_task = asyncio.create_task(read_limited(process.stderr, 64 * 1024))
+        wait_task = asyncio.create_task(process.wait())
+        stdout, stderr, _ = await asyncio.wait_for(
+            asyncio.gather(stdout_task, stderr_task, wait_task),
+            timeout=request.timeout_seconds,
         )
+        # Reap detached descendants left in this execution's process group.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     except asyncio.TimeoutError as exc:
-        if "process" in locals() and process.returncode is None:
+        if process is not None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             await process.wait()
         raise HTTPException(status_code=504, detail="provider execution timed out") from exc
+    except ValueError as exc:
+        if process is not None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     except OSError as exc:
+        if process is not None and process.returncode is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await process.wait()
         raise HTTPException(status_code=503, detail=f"provider runtime unavailable: {exc}") from exc
 
     if len(stdout) > MAX_RESPONSE_BYTES:
@@ -181,4 +219,5 @@ async def execute(
 ) -> dict:
     _authenticate(x_runner_token)
     directory, entry = _provider_path(request)
-    return {"data": await _execute(request, directory, entry)}
+    async with _execution_slots:
+        return {"data": await _execute(request, directory, entry)}
