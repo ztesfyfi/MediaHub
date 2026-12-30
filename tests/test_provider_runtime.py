@@ -120,3 +120,23 @@ public class Provider {
     )
     result = await run_provider(manifest, tmp_path, "search", {"keyword": "测试影片"})
     assert result["items"][0]["title"] == "jar-provider"
+
+
+@pytest.mark.asyncio
+async def test_production_refuses_to_execute_provider_inside_api_process(monkeypatch, tmp_path: Path):
+    from app.core.config import settings
+
+    script = tmp_path / "provider.py"
+    script.write_text("print('must-not-run')", encoding="utf-8")
+    manifest = ProviderManifest(
+        plugin_id="production.site",
+        runtime="python",
+        entry="provider.py",
+        capabilities=("search",),
+    )
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "provider_runner_url", "")
+    monkeypatch.setattr(settings, "provider_runner_token", "")
+
+    with pytest.raises(ProviderRuntimeError, match="未配置隔离 Provider Runner"):
+        await run_provider(manifest, tmp_path, "search", {"keyword": "test"})
