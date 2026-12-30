@@ -18,7 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 PROTOCOL = "mediahub-provider-v1"
@@ -213,6 +214,22 @@ async def harden_process() -> None:
         ctypes.CDLL(None).prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 0
     except Exception:
         pass
+
+
+@app.middleware("http")
+async def limit_internal_request_size(request: Request, call_next):
+    if request.url.path == "/internal/execute":
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                if int(content_length) > MAX_REQUEST_BYTES + 8192:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"detail": "provider request too large"},
+                    )
+            except ValueError:
+                return JSONResponse(status_code=400, content={"detail": "invalid content length"})
+    return await call_next(request)
 
 
 @app.get("/health")
