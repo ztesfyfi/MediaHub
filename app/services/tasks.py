@@ -163,14 +163,18 @@ class TaskManager:
         should_flush = False
         with self._lock:
             task.logs.append(line)
-            pending = self._pending_log_writes.get(task.id, 0)
             # Persist the first progress line promptly, then batch subsequent
             # lines so a short task still survives an immediate process restart.
-            if pending == 0 or pending >= self._log_flush_interval - 1:
+            if task.id not in self._pending_log_writes:
                 self._pending_log_writes[task.id] = 0
                 should_flush = True
             else:
-                self._pending_log_writes[task.id] = pending + 1
+                pending = self._pending_log_writes[task.id] + 1
+                if pending >= self._log_flush_interval:
+                    self._pending_log_writes[task.id] = 0
+                    should_flush = True
+                else:
+                    self._pending_log_writes[task.id] = pending
         if should_flush:
             self._persist(task)
         logger.info("[%s %s] %s", task.kind, task.id[:8], message)
