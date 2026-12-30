@@ -9,7 +9,7 @@ from fastapi import Header, HTTPException, Request, status
 from sqlalchemy import select
 
 from app.core.config import settings
-from app.db import SessionLocal
+from app import db as db_module
 from app.models import AdminTokenState
 
 # Authentication failure throttling is process-local and intended for single-instance NAS use.
@@ -59,7 +59,7 @@ def _digest_token(token: str) -> str:
 
 def _token_matches(token: str) -> tuple[bool, bool]:
     """Return (accepted, is_current); DB hashes take precedence after first rotation."""
-    with SessionLocal() as db:
+    with db_module.SessionLocal() as db:
         state = db.scalar(select(AdminTokenState).where(AdminTokenState.id == 1))
         if state is None:
             expected = settings.admin_token
