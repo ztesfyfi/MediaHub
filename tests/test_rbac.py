@@ -122,7 +122,7 @@ def test_unclassified_write_routes_fail_closed():
 def test_client_key_does_not_trust_spoofed_forwarded_for(monkeypatch):
     from app.core.config import settings
 
-    settings.trusted_proxies = ""
+    monkeypatch.setattr(settings, "trusted_proxies", "")
     req = Request({
         "type": "http", "http_version": "1.1", "method": "GET",
         "scheme": "http", "path": "/", "raw_path": b"/",
@@ -135,7 +135,7 @@ def test_client_key_does_not_trust_spoofed_forwarded_for(monkeypatch):
 def test_client_key_uses_forwarded_chain_only_from_trusted_proxy(monkeypatch):
     from app.core.config import settings
 
-    settings.trusted_proxies = "10.0.0.0/8"
+    monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8")
     req = Request({
         "type": "http", "http_version": "1.1", "method": "GET",
         "scheme": "http", "path": "/", "raw_path": b"/",
