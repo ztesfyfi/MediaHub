@@ -4,10 +4,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from datetime import timezone
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -227,21 +229,53 @@ def public_runtime_artifact(
 
 
 @router.get("/p/{token}.json", include_in_schema=False)
-def public_tvbox_subscription(token: str, db: Session = Depends(get_db)) -> JSONResponse:
+def public_tvbox_subscription(
+    token: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> Response:
     expected = settings.publish_token
     if not expected or not hmac.compare_digest(token, expected):
         raise HTTPException(status_code=404, detail="订阅不存在")
     snapshot = db.scalar(select(PublishSnapshot).order_by(PublishSnapshot.version.desc()).limit(1))
     if snapshot is None:
         raise HTTPException(status_code=404, detail="尚未生成发布快照")
-    return JSONResponse(
-        content=snapshot.payload,
-        headers={
-            "ETag": f'"{snapshot.sha256}"',
-            "Cache-Control": "public, max-age=300",
-            "X-MediaHub-Publish-Version": str(snapshot.version),
-        },
-    )
+
+    etag = f'"{snapshot.sha256}"'
+    modified_at = snapshot.created_at
+    if modified_at.tzinfo is None:
+        modified_at = modified_at.replace(tzinfo=timezone.utc)
+    modified_at = modified_at.astimezone(timezone.utc).replace(microsecond=0)
+    last_modified = format_datetime(modified_at, usegmt=True)
+    headers = {
+        "ETag": etag,
+        "Last-Modified": last_modified,
+        "Cache-Control": "public, max-age=300",
+        "X-MediaHub-Publish-Version": str(snapshot.version),
+    }
+
+    # If-None-Match takes precedence over If-Modified-Since for GET requests.
+    if_none_match = request.headers.get("if-none-match")
+    not_modified = False
+    if if_none_match:
+        candidates = [value.strip() for value in if_none_match.split(",")]
+        not_modified = "*" in candidates or etag in candidates or any(
+            value.startswith("W/") and value[2:] == etag for value in candidates
+        )
+    else:
+        if_modified_since = request.headers.get("if-modified-since")
+        if if_modified_since:
+            try:
+                since = parsedate_to_datetime(if_modified_since)
+                if since.tzinfo is None:
+                    since = since.replace(tzinfo=timezone.utc)
+                not_modified = modified_at <= since.astimezone(timezone.utc).replace(microsecond=0)
+            except (TypeError, ValueError, OverflowError):
+                not_modified = False
+
+    if not_modified:
+        return Response(status_code=304, headers=headers)
+    return JSONResponse(content=snapshot.payload, headers=headers)
 
 
 router.include_router(admin)
