@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -41,6 +42,7 @@ _MOVIE_HINTS = ("movie", "电影")
 _TV_HINTS = ("series", "tv", "剧", "综艺", "动漫", "纪录片", "真人秀", "番", "show")
 
 _TVBOX_CACHE: dict[int, tuple[float, tuple[str, bool, str, str], list[dict[str, Any]]]] = {}
+logger = logging.getLogger("mediahub.catalog_search")
 
 
 def _text(value: Any, limit: int = 300) -> str | None:
@@ -369,7 +371,11 @@ async def search_catalog(
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # 单站失败不影响其它站点
-            return {"ok": False, "site": site, "error": str(exc)[:200]}
+            logger.exception(
+                "直连站点搜索失败 source_id=%s site=%s",
+                site.get("source_id"), site.get("site_name"),
+            )
+            return {"ok": False, "site": site, "error": str(exc)[:200]
 
     search_tasks = [asyncio.create_task(run_one(site)) for site in sites]
     if search_tasks:
