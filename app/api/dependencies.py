@@ -48,6 +48,16 @@ def _record_failure(key: str) -> None:
         count, first = _failures.get(key, (0, now))
         if now - first > _WINDOW_SECONDS:
             count, first = 0, now
+        if len(_failures) >= 10_000 and key not in _failures:
+            expired = [
+                client for client, (_, started) in _failures.items()
+                if now - started > _WINDOW_SECONDS
+            ]
+            for client in expired:
+                _failures.pop(client, None)
+            if len(_failures) >= 10_000:
+                oldest = min(_failures, key=lambda client: _failures[client][1])
+                _failures.pop(oldest, None)
         _failures[key] = (count + 1, first)
 
 
