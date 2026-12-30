@@ -328,3 +328,18 @@ def test_tvbox_cache_invalidates_when_source_url_changes(client, monkeypatch):
         db.expire_all()
         second = asyncio.run(catalog_module.expand_searchable_sites(db))
         assert second[0]["api"] == "https://new-site.example.com/api"
+
+
+
+def test_catalog_search_total_timeout_includes_site_expansion(client, monkeypatch):
+    async def slow_expand(db):
+        await asyncio.sleep(1)
+
+    monkeypatch.setattr(catalog_module, "expand_searchable_sites", slow_expand)
+    monkeypatch.setattr(catalog_module, "SEARCH_TOTAL_TIMEOUT", 0.01)
+    response = client.get("/api/v1/catalog/search", params={"keyword": "准备超时"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["failed_count"] == 1
+    assert data["site_count"] == 0
+    assert "配置读取" in data["failures"][0]["error"]
