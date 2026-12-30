@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import secrets
 import threading
 import time
@@ -26,8 +27,35 @@ ROLE_PERMISSIONS = {
 
 
 def _client_key(request: Request) -> str:
-    # Do not trust caller-supplied X-Forwarded-For without trusted-proxy config.
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    if not settings.trusted_proxies or peer == "unknown":
+        return peer
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+
+    trusted_networks = []
+    for value in settings.trusted_proxies.split(","):
+        try:
+            trusted_networks.append(ipaddress.ip_network(value.strip(), strict=False))
+        except ValueError:
+            continue
+    if not any(peer_ip in network for network in trusted_networks):
+        return peer
+
+    forwarded = request.headers.get("x-forwarded-for", "")
+    chain = [item.strip() for item in forwarded.split(",") if item.strip()]
+    # Walk from the connected peer toward the original client. The first
+    # address outside the configured proxy ranges is the client identity.
+    for candidate in reversed(chain + [peer]):
+        try:
+            address = ipaddress.ip_address(candidate)
+        except ValueError:
+            return peer
+        if not any(address in network for network in trusted_networks):
+            return str(address)
+    return str(peer_ip)
 
 
 def _is_throttled(key: str) -> bool:
