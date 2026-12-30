@@ -119,8 +119,8 @@ def _permission_for(request: Request) -> str:
     if under("/api/v1/uc/shares"):
         return "shares:write" if method not in {"GET", "HEAD", "OPTIONS"} else "read"
 
-    # Fail closed for future or unclassified write endpoints.
-    return "read" if method in {"GET", "HEAD", "OPTIONS"} else "admin"
+    # Fail closed for every unclassified protected API route, including reads.
+    return "admin"
 
 
 def require_admin(
