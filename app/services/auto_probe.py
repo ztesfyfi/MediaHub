@@ -15,15 +15,16 @@ _STARTUP_DELAY_SECONDS = 30
 
 
 async def _run_once_if_idle() -> None:
-    if any(
-        task.kind == "auto-probe-L1" and task.status in {"pending", "running"}
-        for task in tasks.list()
-    ):
-        logger.warning("上一次自动 L1 检测尚未结束，本轮跳过以避免任务重叠")
+    if not tasks.try_acquire_source_pool():
+        logger.warning("来源池正被其他检测或管理操作占用，本轮自动 L1 检测跳过")
         return
-    task = tasks.create(kind="auto-probe-L1", total=0)
-    tasks.log(task, f"定时 L1 检测启动：间隔 {settings.auto_probe_interval_hours} 小时")
-    tasks.spawn(run_probe_all(task, "L1", settings.auto_probe_limit))
+    try:
+        task = tasks.create(kind="auto-probe-L1", total=0)
+        tasks.log(task, f"定时 L1 检测启动：间隔 {settings.auto_probe_interval_hours} 小时")
+        tasks.spawn(run_probe_all(task, "L1", settings.auto_probe_limit))
+    except Exception:
+        tasks.release_source_pool()
+        raise
 
 
 async def auto_probe_loop() -> None:
