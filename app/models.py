@@ -258,3 +258,28 @@ class SiteEndpointCheck(Base):
     content_type: Mapped[str | None] = mapped_column(String(120), nullable=True)
     message: Mapped[str | None] = mapped_column(String(500), nullable=True)
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class AdminTokenState(Base):
+    """Hashed active/previous administrator tokens for safe online rotation."""
+    __tablename__ = "admin_token_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    active_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    previous_valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class AdminAuditLog(Base):
+    """Append-only record of administrative API actions; never stores credentials."""
+    __tablename__ = "admin_audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    action: Mapped[str] = mapped_column(String(240), nullable=False, index=True)
+    method: Mapped[str] = mapped_column(String(12), nullable=False)
+    status_code: Mapped[int] = mapped_column(Integer, nullable=False)
+    client_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    authenticated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False, index=True)
