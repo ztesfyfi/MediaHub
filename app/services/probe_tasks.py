@@ -58,3 +58,14 @@ async def run_probe_all(task: TaskRecord, level: str, limit: int) -> None:
     except Exception as exc:  # noqa: BLE001 - 后台任务需兜底避免静默失败
         logger.exception("批量检测任务异常")
         tasks.finish(task, status="failed", message=f"任务异常：{type(exc).__name__}")
+    finally:
+        try:
+            checkpoint = db_module.checkpoint_sqlite("TRUNCATE")
+            if checkpoint is not None:
+                busy, log_pages, checkpointed = checkpoint
+                logger.info(
+                    "SQLite WAL checkpoint 完成：busy=%s，log_pages=%s，checkpointed=%s",
+                    busy, log_pages, checkpointed,
+                )
+        except Exception:  # noqa: BLE001 - checkpoint 失败不能覆盖检测任务结果
+            logger.exception("SQLite WAL checkpoint 失败")
