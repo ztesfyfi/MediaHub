@@ -54,6 +54,39 @@ def _has_records(content: str) -> bool:
         return False
 
 
+def _is_empty_search_response(content: str) -> bool:
+    """Recognize valid empty CMS search envelopes without calling them failures."""
+    text = content.lstrip("\\ufeff").strip()
+    if not text:
+        return False
+    if text.startswith("<"):
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError:
+            return False
+        root_name = root.tag.rsplit("}", 1)[-1].lower()
+        record_tags = {"video", "item", "vod"}
+        return root_name in {"rss", "list", "root"} and not any(
+            node.tag.rsplit("}", 1)[-1].lower() in record_tags for node in root.iter()
+        )
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(document, dict):
+        return isinstance(document, list) and not document
+    for key in ("list", "vod", "items", "records", "result"):
+        value = document.get(key)
+        if isinstance(value, list) and not value:
+            return True
+        if isinstance(value, dict):
+            for nested_key in ("list", "items", "records"):
+                nested = value.get(nested_key)
+                if isinstance(nested, list) and not nested:
+                    return True
+    return False
+
+
 async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1") -> dict:
     if site.api_kind != "url":
         return {"status": "unsupported", "level": level, "message": "该节点需要对应 JAR/JS runtime，当前不执行第三方插件。"}
@@ -73,9 +106,14 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
             result = {"status": "fail", "level": level, "http_status": http_status,
                       "response_ms": elapsed, "content_type": content_type, "message": "接口返回空内容"}
         elif level == "L2" and not _has_records(content):
-            result = {"status": "fail", "level": level, "http_status": http_status,
-                      "response_ms": elapsed, "content_type": content_type,
-                      "message": "接口可访问，但测试搜索没有返回有效影视记录"}
+            if _is_empty_search_response(content):
+                result = {"status": "unknown", "level": level, "http_status": http_status,
+                          "response_ms": elapsed, "content_type": content_type,
+                          "message": "测试关键词没有命中内容；记为未知，不据此判定节点不可搜索"}
+            else:
+                result = {"status": "fail", "level": level, "http_status": http_status,
+                          "response_ms": elapsed, "content_type": content_type,
+                          "message": "接口响应结构无效，未识别到影视搜索结果"}
         elif level == "L1" and not (content.lstrip().startswith("{") or content.lstrip().startswith("[") or content.lstrip().startswith("<")):
             result = {"status": "fail", "level": level, "http_status": http_status,
                       "response_ms": elapsed, "content_type": content_type, "message": "HTTP 成功，但响应不是可识别的 JSON/XML"}
@@ -113,6 +151,9 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
         site.last_success_at = now
         site.consecutive_failures = 0
         site.status = "healthy" if level == "L2" else "degraded"
+    elif result["status"] == "unknown":
+        if site.status != "quarantined":
+            site.status = "degraded"
     elif result["status"] == "fail":
         if level == "L1":
             site.consecutive_failures += 1
