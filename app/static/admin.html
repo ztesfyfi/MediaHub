@@ -920,6 +920,14 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
           catch(error){ $("rbacNotice").textContent=error.message; }
         });
         actions.appendChild(rotate);
+        if (!user.is_active) {
+          const activate = document.createElement("button"); activate.className="secondary"; activate.style.width="auto"; activate.style.marginLeft="6px"; activate.textContent="恢复";
+          activate.addEventListener("click", async () => {
+            try { await api("/api/v1/admin/users/"+user.id+"/activate",{method:"POST"}); $("rbacNotice").textContent="账号已恢复。"; await loadRbacUsers(); }
+            catch(error){ $("rbacNotice").textContent=error.message; }
+          });
+          actions.appendChild(activate);
+        }
         if (user.is_active) {
           const revoke = document.createElement("button"); revoke.className="secondary"; revoke.style.width="auto"; revoke.style.marginLeft="6px"; revoke.textContent="停用";
           revoke.addEventListener("click", async () => {
