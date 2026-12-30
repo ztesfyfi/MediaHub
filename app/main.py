@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTasks
 from sqlalchemy import text
 
+from app.api.dependencies import _client_key
 from app.api.routes.admin_security import router as admin_security_router
 from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.catalog import router as catalog_router
@@ -169,7 +170,7 @@ async def admin_audit_middleware(request, call_next):
             path,
             request.method,
             response.status_code,
-            request.client.host if request.client else None,
+            _client_key(request),
             request.headers.get("user-agent", ""),
             authenticated,
         )
