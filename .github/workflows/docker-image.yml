@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "app/**"
-      - "requirements.txt"
+      - "pyproject.toml"
       - "Dockerfile"
       - ".github/workflows/docker-image.yml"
   workflow_dispatch:

@@ -20,20 +20,64 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: pyproject.toml
       - name: 设置 Java 运行时
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: 安装依赖
-        run: pip install -r requirements-dev.txt
+      - name: 安装项目及开发依赖（pyproject.toml）
+        run: pip install -e ".[dev]"
+      - name: 依赖冲突检查
+        run: python -m pip check
       - name: 编译检查
         run: python -m compileall -q app tests
       - name: 代码风格检查 (ruff)
         run: ruff check app tests
+      - name: 管理页 JavaScript 语法检查
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("app/static/admin.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          if len(scripts) != 1:
+              raise SystemExit(f"expected one inline admin script, found {len(scripts)}")
+          Path("/tmp/mediahub-admin.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/mediahub-admin.js
       - name: 单元测试
         run: python -m pytest -q
       - name: Docker 镜像构建验证
         run: docker build --pull -t mediahub:ci .
       - name: 容器内 Java Runtime 冒烟测试
         run: docker run --rm --entrypoint java mediahub:ci -version
+      - name: Docker Compose 配置校验
+        env:
+          MEDIAHUB_ADMIN_TOKEN: ci-only-token
+        run: docker compose config --quiet
+      - name: 加固容器启动与健康检查
+        run: |
+          docker volume create mediahub-ci-data
+          trap 'docker rm -f mediahub-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-data >/dev/null 2>&1 || true' EXIT
+          docker run -d --name mediahub-ci \
+            --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --user 10001:10001 \
+            -p 127.0.0.1:18080:8000 \
+            -v mediahub-ci-data:/data \
+            -e MEDIAHUB_ENVIRONMENT=production \
+            -e MEDIAHUB_DATABASE_URL=sqlite:////data/mediahub.db \
+            -e MEDIAHUB_ADMIN_TOKEN=ci-only-token \
+            -e MEDIAHUB_AUTO_PROBE_ENABLED=false \
+            mediahub:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/health/ready; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mediahub-ci
+          exit 1

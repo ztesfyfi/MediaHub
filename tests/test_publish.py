@@ -67,6 +67,28 @@ def test_publish_only_l2_healthy_searchable_endpoints_and_stable_snapshot(client
     assert published.headers["etag"] == f'"{response.json()["sha256"]}"'
 
 
+def test_admin_publish_status_reports_dashboard_summary(client):
+    add_endpoint("healthy-dashboard")
+    add_endpoint("failed-dashboard", status="degraded")
+    with db_module.SessionLocal() as db:
+        failed = db.query(SiteEndpoint).filter_by(name="failed-dashboard").one()
+        failed.last_check_level = "L1"
+        failed.last_check_status = "fail"
+        db.commit()
+
+    snapshot = client.post("/api/v1/publish/snapshot", headers=ADMIN)
+    assert snapshot.status_code == 201
+    status_response = client.get("/api/v1/publish/status", headers=ADMIN)
+    assert status_response.status_code == 200
+    data = status_response.json()
+    assert data["version"] == snapshot.json()["version"]
+    assert data["source_count"] == 1
+    assert data["eligible_count"] == 1
+    assert data["recent_l1_failures"] == 1
+    assert data["subscription_path"] == "/p/stable-subscription-secret.json"
+    assert client.get("/api/v1/publish/status").status_code == 401
+
+
 def test_publish_requires_snapshot_and_secret(client):
     assert client.get("/p/wrong.json").status_code == 404
     assert client.get("/p/stable-subscription-secret.json").status_code == 404

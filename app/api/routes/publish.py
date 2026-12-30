@@ -67,6 +67,36 @@ def _create_snapshot(db: Session, payload: dict, note: str | None = None) -> Pub
     return snapshot
 
 
+@admin.get("/status")
+def publish_status(db: Session = Depends(get_db)) -> dict:
+    """Admin-only dashboard summary for the current published snapshot."""
+    latest = db.scalar(
+        select(PublishSnapshot).order_by(PublishSnapshot.version.desc()).limit(1)
+    )
+    eligible_count = int(db.scalar(
+        select(func.count(SiteEndpoint.id)).where(
+            SiteEndpoint.status == "healthy",
+            SiteEndpoint.api_kind == "url",
+            SiteEndpoint.searchable.is_(True),
+            SiteEndpoint.site_type.in_([0, 1]),
+        )
+    ) or 0)
+    recent_l1_failures = int(db.scalar(
+        select(func.count(SiteEndpoint.id)).where(
+            SiteEndpoint.last_check_level == "L1",
+            SiteEndpoint.last_check_status == "fail",
+        )
+    ) or 0)
+    return {
+        "version": latest.version if latest else None,
+        "created_at": latest.created_at if latest else None,
+        "source_count": latest.source_count if latest else 0,
+        "eligible_count": eligible_count,
+        "recent_l1_failures": recent_l1_failures,
+        "subscription_path": f"/p/{settings.publish_token}.json" if settings.publish_token else None,
+    }
+
+
 @admin.post("/snapshot", status_code=status.HTTP_201_CREATED)
 def create_publish_snapshot(note: str | None = None, db: Session = Depends(get_db)) -> dict:
     snapshot = _create_snapshot(db, _payload(db), note)
