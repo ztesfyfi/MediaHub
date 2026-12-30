@@ -7,14 +7,20 @@ services:
       MEDIAHUB_APP_NAME: MediaHub
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:-please-change-this-admin-token}
+      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在 .env 中设置强随机 MEDIAHUB_ADMIN_TOKEN}
       MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
       MEDIAHUB_AUTO_PROBE_ENABLED: ${MEDIAHUB_AUTO_PROBE_ENABLED:-true}
       MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS: ${MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS:-12}
       MEDIAHUB_AUTO_PROBE_LIMIT: ${MEDIAHUB_AUTO_PROBE_LIMIT:-200}
       MEDIAHUB_LOG_LEVEL: INFO
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
     ports:
-      - "9090:8000"
+      - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
     volumes:
       - mediahub_data:/data
     healthcheck:
