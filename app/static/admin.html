@@ -50,7 +50,7 @@
     <div class="top"><div><h2>运行状态</h2><div class="muted">发布版本、来源质量与自动检测概况</div></div><div class="toolbar"><span id="authStatus" class="chip">未登录</span><button id="dashboardRefresh" class="secondary" type="button" style="width:auto">刷新状态</button></div></div>
     <div class="dashboard">
       <div class="stat"><small>当前发布版本</small><strong id="dashVersion">—</strong><small id="dashPublishedAt">尚无发布快照</small></div>
-      <div class="stat"><small>优选来源</small><strong id="dashPreferred">—</strong></div>
+      <div class="stat"><small>健康节点</small><strong id="dashPreferred">—</strong></div>
       <div class="stat"><small>观察来源</small><strong id="dashWatch">—</strong></div>
       <div class="stat"><small>隔离来源</small><strong id="dashQuarantined">—</strong></div>
       <div class="stat"><small>来源总数</small><strong id="dashTotal">—</strong></div>
@@ -140,7 +140,7 @@ https://another.example/api.php/provide/vod/"></textarea>
 
   <section class="panel">
     <h2>TVBox 稳定发布</h2>
-    <p class="muted">只发布已启用、状态为 active、质量层级为“优选”且评分不低于 80 的来源。生成快照后，订阅地址固定读取最新版本；历史版本可回滚。</p>
+    <p class="muted">发布以独立站点节点池为准：只包含 L2 验证 healthy、可搜索的 HTTP CMS 节点（类型 0/1）。来源质量评分用于来源管理与排序，不直接决定节点是否发布。生成快照后，订阅地址固定读取最新版本；历史版本可回滚。</p>
     <div class="toolbar">
       <button id="publishCreateButton" type="button">一键生成并发布最新快照</button>
       <button id="publishRefreshButton" class="secondary" type="button">刷新版本</button>
