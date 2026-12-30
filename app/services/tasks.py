@@ -58,27 +58,38 @@ class TaskManager:
         self._log_flush_interval = 20
 
     def _persist(self, task: TaskRecord) -> None:
+        # Snapshot mutable state under the lock; perform SQLite I/O afterwards.
+        with self._lock:
+            snapshot = {
+                "id": task.id, "kind": task.kind, "status": task.status,
+                "total": task.total, "processed": task.processed,
+                "success": task.success, "failed": task.failed,
+                "message": task.message, "created_at": task.created_at,
+                "started_at": task.started_at, "finished_at": task.finished_at,
+                "logs": list(task.logs),
+            }
         # Import lazily to avoid a module cycle during SQLAlchemy model loading.
         try:
             from app.db import SessionLocal
             from app.models import TaskExecution
 
             with SessionLocal() as db:
-                row = db.get(TaskExecution, task.id)
+                row = db.get(TaskExecution, snapshot["id"])
                 if row is None:
-                    row = TaskExecution(id=task.id, kind=task.kind, status=task.status,
-                                        created_at=task.created_at)
+                    row = TaskExecution(id=snapshot["id"], kind=snapshot["kind"],
+                                        status=snapshot["status"],
+                                        created_at=snapshot["created_at"])
                     db.add(row)
-                row.kind = task.kind
-                row.status = task.status
-                row.total = task.total
-                row.processed = task.processed
-                row.success = task.success
-                row.failed = task.failed
-                row.message = task.message
-                row.started_at = task.started_at
-                row.finished_at = task.finished_at
-                row.logs = list(task.logs)
+                row.kind = snapshot["kind"]
+                row.status = snapshot["status"]
+                row.total = snapshot["total"]
+                row.processed = snapshot["processed"]
+                row.success = snapshot["success"]
+                row.failed = snapshot["failed"]
+                row.message = snapshot["message"]
+                row.started_at = snapshot["started_at"]
+                row.finished_at = snapshot["finished_at"]
+                row.logs = snapshot["logs"]
                 db.commit()
         except Exception:  # noqa: BLE001 - task execution must continue if persistence is temporarily unavailable
             logger.exception("任务状态写入 SQLite 失败：%s", task.id)
@@ -141,9 +152,10 @@ class TaskManager:
             while len(self._order) > MAX_TASKS:
                 oldest = self._order.popleft()
                 self._tasks.pop(oldest, None)
-            self._persist(task)
-            self._trim_persisted()
-            return task
+                self._pending_log_writes.pop(oldest, None)
+        self._persist(task)
+        self._trim_persisted()
+        return task
 
     def get(self, task_id: str) -> TaskRecord | None:
         with self._lock:
