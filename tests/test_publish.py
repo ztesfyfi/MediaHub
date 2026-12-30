@@ -242,3 +242,14 @@ def test_runtime_artifact_download_requires_enabled_verified_matching_source(cli
     assert downloaded.content == content
     assert downloaded.headers["etag"] == f'"{hashlib.sha256(content).hexdigest()}"'
     assert client.get(f"/p/wrong/artifacts/{artifact_id}").status_code == 404
+
+
+def test_snapshot_creation_returns_409_during_source_probe(client):
+    from app.services.tasks import tasks
+
+    assert tasks.try_acquire_source_pool()
+    try:
+        response = client.post("/api/v1/publish/snapshot", headers=ADMIN)
+        assert response.status_code == 409
+    finally:
+        tasks.release_source_pool()
