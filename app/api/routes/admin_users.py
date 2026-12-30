@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -49,7 +49,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> dict:
 
 
 @router.patch("/{user_id}/role")
-def update_role(user_id: int, payload: UserRoleUpdate, db: Session = Depends(get_db)) -> dict:
+def update_role(user_id: int, payload: UserRoleUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
@@ -61,7 +61,7 @@ def update_role(user_id: int, payload: UserRoleUpdate, db: Session = Depends(get
 
 
 @router.post("/{user_id}/revoke")
-def revoke_user(user_id: int, db: Session = Depends(get_db)) -> dict:
+def revoke_user(user_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
@@ -69,3 +69,18 @@ def revoke_user(user_id: int, db: Session = Depends(get_db)) -> dict:
     user.updated_at = datetime.now(timezone.utc)
     db.commit()
     return {"revoked": True, "user": _read(user)}
+
+
+@router.post("/{user_id}/token/rotate")
+def rotate_user_token(user_id: int, db: Session = Depends(get_db)) -> dict:
+    user = db.get(AdminUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=409, detail="用户已停用，请先恢复账号")
+    token = secrets.token_urlsafe(36)
+    user.token_hash = hashlib.sha256(token.encode()).hexdigest()
+    user.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"rotated": True, "api_token": token,
+            "warning": "旧令牌已立即失效；新令牌仅显示一次，请立即安全保存。"}
