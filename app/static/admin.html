@@ -255,17 +255,17 @@ https://pan.uc.cn/s/EFGH5678"></textarea>
   }
   async function loadDashboard() {
     try {
-      const [publish, quality, scheduler, tasks] = await Promise.all([
-        api("/api/v1/publish/status"), api("/api/v1/sources/quality/summary"),
+      const [publish, pool, scheduler, tasks] = await Promise.all([
+        api("/api/v1/publish/status"), api("/api/v1/site-endpoints/summary"),
         api("/api/v1/scheduler"), api("/api/v1/tasks")
       ]);
       $("authStatus").textContent = "已登录";
       $("dashVersion").textContent = publish.version == null ? "未发布" : "v" + publish.version;
       $("dashPublishedAt").textContent = publish.created_at ? "发布时间：" + new Date(publish.created_at).toLocaleString() : "尚无发布快照";
-      $("dashPreferred").textContent = quality.preferred ?? quality.tiers?.["优选"] ?? 0;
-      $("dashWatch").textContent = quality.tiers?.["观察"] ?? 0;
-      $("dashQuarantined").textContent = quality.quarantined ?? "—";
-      $("dashTotal").textContent = quality.total ?? "—";
+      $("dashPreferred").textContent = pool.healthy ?? 0;
+      $("dashWatch").textContent = pool.degraded ?? 0;
+      $("dashQuarantined").textContent = pool.quarantined ?? "—";
+      $("dashTotal").textContent = pool.total ?? "—";
       $("dashScheduler").textContent = scheduler.enabled ? "已开启" : "已关闭";
       const last = tasks.find(task => task.kind === "probe-all");
       $("dashLastProbe").textContent = last ? "最近批量检测：" + ({done:"完成",failed:"失败",running:"进行中",pending:"等待中"}[last.status] || last.status) + " · " + new Date(((last.finished_at || last.started_at || last.created_at) || Date.now() / 1000) * 1000).toLocaleString() : "暂无批量检测记录";
