@@ -81,3 +81,41 @@ async def test_unlisted_http_destination_is_rejected_before_dns(monkeypatch):
     finally:
         server.close()
         await server.wait_closed()
+
+
+
+@pytest.mark.parametrize(
+    "request",
+    [
+        b"CONNECT example.com:443/path HTTP/1.1\r\n\r\n",
+        b"CONNECT user@example.com:443 HTTP/1.1\r\n\r\n",
+        b"GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nHost: example.com\r\n\r\n",
+    ],
+)
+@pytest.mark.asyncio
+async def test_ambiguous_proxy_targets_and_duplicate_host_are_rejected(monkeypatch, request):
+    import asyncio
+
+    from provider_runner import egress_proxy
+
+    async def unexpected_connect(*_args, **_kwargs):
+        raise AssertionError("malformed proxy requests must be rejected before connecting")
+
+    monkeypatch.setattr(egress_proxy, "_connect_public", unexpected_connect)
+
+    async def handle(reader, writer):
+        await egress_proxy._handle(reader, writer, ["example.com"])
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(request)
+        await writer.drain()
+        response = await reader.read()
+        writer.close()
+        await writer.wait_closed()
+        assert response.startswith(b"HTTP/1.1 400 Bad Request\r\n")
+    finally:
+        server.close()
+        await server.wait_closed()
