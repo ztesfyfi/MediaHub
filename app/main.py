@@ -18,7 +18,7 @@ from app.api.routes.sources import router as sources_router
 from app.api.routes.tasks import router as tasks_router
 from app.api.routes.uc_shares import router as uc_shares_router
 from app.core.config import settings
-from app.db import SessionLocal, init_db
+from app.db import SessionLocal, init_db\nfrom app.models import AdminAuditLog
 from app.services.auto_probe import auto_probe_loop, site_endpoint_probe_loop
 from app.services.tasks import process_logs, tasks
 
@@ -67,7 +67,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
-app.include_router(sources_router, prefix="/api/v1")
+app.include_router(sources_router, prefix="/api/v1")\n\nfrom app.api.routes.admin_security import router as admin_security_router\napp.include_router(admin_security_router, prefix="/api/v1")
 app.include_router(site_endpoints_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
