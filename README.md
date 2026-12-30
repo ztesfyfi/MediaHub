@@ -149,22 +149,30 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 
 ## 飞牛 NAS Compose 直接部署
 
-MediaHub 已配置 GitHub Actions 自动构建并发布 Docker 镜像到 GHCR。飞牛 NAS 直接使用下面的 Compose 配置拉取镜像，不需要下载 ZIP、上传项目文件、解压或在 NAS 本地构建。
+MediaHub 使用 GHCR 镜像部署。容器默认以 UID/GID 10001 非 root 运行；Compose 再启用只读根文件系统、丢弃全部 Linux capabilities、禁止提权，并只给 /data 持久化卷和 /tmp 临时文件系统写权限。
 
-```yaml
+\`\`\`yaml
 services:
   mediahub:
     image: ghcr.io/ztesfyfi/mediahub:latest
     container_name: mediahub
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
     environment:
       MEDIAHUB_APP_NAME: MediaHub
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:-please-change-this-admin-token}
+      MEDIAHUB_ADMIN_TOKEN: \${MEDIAHUB_ADMIN_TOKEN:?请设置强随机管理员令牌}
+      MEDIAHUB_PUBLISH_TOKEN: \${MEDIAHUB_PUBLISH_TOKEN:-}
       MEDIAHUB_LOG_LEVEL: INFO
     ports:
-      - "9090:8000"
+      # 默认仅监听本机；若需 NAS 局域网直连，改为 NAS 的固定内网 IP。
+      - "\${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
     volumes:
       - mediahub_data:/data
     healthcheck:
@@ -182,20 +190,46 @@ services:
 
 volumes:
   mediahub_data:
-```
+\`\`\`
+
+在 Compose 项目目录创建 .env，至少设置管理员令牌：
+
+\`\`\`bash
+openssl rand -hex 32
+\`\`\`
+
+将输出写入 .env：
+
+\`\`\`dotenv
+MEDIAHUB_ADMIN_TOKEN=替换为上一步生成的随机值
+MEDIAHUB_PUBLISH_TOKEN=另行生成的随机订阅令牌
+# 仅经本机反向代理/隧道访问时保持默认；局域网直连时填写 NAS 固定内网 IP。
+MEDIAHUB_BIND_ADDRESS=127.0.0.1
+\`\`\`
 
 部署步骤：
 1. 飞牛「Docker」→「项目」→「新增项目」。
-2. 项目名称填写 `mediahub`，直接粘贴上面的 Compose 配置。
-3. 建议将 `MEDIAHUB_ADMIN_TOKEN` 改成至少 32 位随机密码。
-4. 创建并启动，等待镜像自动拉取完成。
-5. 管理页面：`http://飞牛NAS的IP:9090/admin`。
+2. 粘贴 Compose 配置，并在同目录创建 .env。
+3. 若 Cloudflare Tunnel / 反向代理运行在 NAS 主机上，默认回源 http://127.0.0.1:9090；若代理运行在独立容器网络中，请将 MEDIAHUB_BIND_ADDRESS 设置为 NAS 固定内网 IP，并确保防火墙只允许代理/NAS 管理网段访问。
+4. 启动后通过配置的访问入口打开 /admin。
 
-数据保存在 Docker 命名卷 `mediahub_data` 中，重建或升级容器时不要删除该卷。
+数据库、Provider 产物和运行数据均保存在 /data 具名卷；不要删除该卷。只读根文件系统不会限制该卷写入。
 
-**首次公开拉取说明：** GitHub 仓库目前为私有仓库，GHCR 镜像需要在首次发布后将 package `mediahub` 的可见性设为 Public，飞牛才能免登录拉取。镜像发布完成并公开后，后续部署只需粘贴 Compose。
+**依赖管理：** 依赖以 pyproject.toml 为唯一事实源，运行依赖与开发依赖分别维护；Dependabot 每周提交更新 PR。requirements.txt 与 requirements-dev.txt 不再维护。
 
+## SQLite 单机运行边界
 
+当前推荐单个 MediaHub 容器、单个 Uvicorn worker、单个 SQLite 数据库文件。SQLite WAL 允许读写并行，但仍只有一个写入者；连接级 busy_timeout=5000 用于缓和短暂写锁竞争，批量检测结束后会尝试执行 WAL checkpoint。它们不能把 SQLite 变成多写入者数据库。
+
+- 批量来源检测按来源串行执行，单次上限由 MEDIAHUB_AUTO_PROBE_LIMIT 控制（默认 200）。
+- Provider 搜索并发上限为 5；不要通过增加 Uvicorn worker 或启动多个副本来扩展 SQLite 写入能力。
+- 若持续出现 database is locked、管理操作写入超时，或单次写事务等待明显超过 5 秒，应先降低后台任务频率/批次，再评估迁移 PostgreSQL；不要在多个容器间共享 SQLite 文件。
+
+## 安全边界与后续加固
+
+- 管理员令牌仍由环境变量提供，轮换方式是更新 .env 并重建容器；当前没有在线令牌轮换 API。
+- 当前任务日志记录后台任务进度；独立的管理操作审计表（记录令牌哈希前缀、动作与目标资源）尚未实现。
+- JAR/Python Provider 上传与协议验证不等于安全沙箱。第三方可执行产物默认不自动启用；若未来开放正式执行，必须先引入独立、最小权限的临时容器/沙箱（只读文件系统、无网络或受控网络、资源限额及 seccomp），不能仅依赖当前主应用容器的安全配置。
 
 ## 参考项目与演进方向
 
