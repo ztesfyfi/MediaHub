@@ -9,6 +9,7 @@ from app import db as db_module
 from app.core.config import settings
 from app.main import app
 from app.services import catalog_search as catalog_module
+from app.models import SiteEndpoint, SourceSiteLink
 
 ADMIN = {"X-Admin-Token": "catalog-test-token"}
 
@@ -206,3 +207,93 @@ def test_catalog_sites_empty_without_sources(client):
     result = client.get("/api/v1/catalog/sites")
     assert result.status_code == 200
     assert result.json()["count"] == 0
+
+
+
+def test_catalog_search_prefers_healthy_endpoint_pool(client, monkeypatch):
+    source_id = _add_source(client, "已提取配置", "tvbox_config", "https://config.example.com/tvbox.json")
+    _add_source(client, "旧直连来源", "cms_json", "https://legacy.example.com/api")
+    with db_module.SessionLocal() as db:
+        endpoint = SiteEndpoint(
+            identity_key="a" * 64,
+            name="已验证站点",
+            api="https://healthy.example.com/api",
+            api_kind="url",
+            site_type=1,
+            searchable=True,
+            quick_search=True,
+            filterable=True,
+            status="healthy",
+        )
+        db.add(endpoint)
+        db.flush()
+        db.add(SourceSiteLink(source_id=source_id, site_id=endpoint.id,
+                              source_site_name="已验证站点"))
+        db.commit()
+
+    requested = []
+
+    async def fake_fetch(url):
+        requested.append(url)
+        return {"status_code": 200, "content": json.dumps({"list": [{
+            "vod_id": "1", "vod_name": "健康节点影片", "type_name": "电影",
+            "vod_play_url": "正片$https://media.example.com/movie.m3u8",
+        }]}), "final_url": url}
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", fake_fetch)
+    response = client.get("/api/v1/catalog/search", params={"keyword": "健康节点影片"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["site_count"] == 1
+    assert len(requested) == 1
+    assert "healthy.example.com" in requested[0]
+    assert "legacy.example.com" not in requested[0]
+
+
+def test_catalog_search_does_not_fallback_to_unhealthy_extracted_endpoint(client, monkeypatch):
+    source_id = _add_source(client, "已提取配置", "tvbox_config", "https://config.example.com/tvbox.json")
+    with db_module.SessionLocal() as db:
+        endpoint = SiteEndpoint(
+            identity_key="b" * 64,
+            name="隔离站点",
+            api="https://quarantined.example.com/api",
+            api_kind="url",
+            site_type=1,
+            searchable=True,
+            quick_search=True,
+            filterable=True,
+            status="quarantined",
+        )
+        db.add(endpoint)
+        db.flush()
+        db.add(SourceSiteLink(source_id=source_id, site_id=endpoint.id,
+                              source_site_name="隔离站点"))
+        db.commit()
+
+    async def unexpected_fetch(url):
+        raise AssertionError(f"不应请求未健康节点：{url}")
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", unexpected_fetch)
+    response = client.get("/api/v1/catalog/search", params={"keyword": "不应执行"})
+    assert response.status_code == 200
+    assert response.json()["site_count"] == 0
+
+
+def test_catalog_search_cancels_pending_sites_at_total_timeout(client, monkeypatch):
+    _add_source(client, "慢站点", "cms_json", "https://slow.example.com/api")
+    monkeypatch.setattr(catalog_module, "SEARCH_TOTAL_TIMEOUT", 0.01)
+    cancelled = []
+
+    async def slow_fetch(url):
+        try:
+            await __import__("asyncio").sleep(1)
+        except __import__("asyncio").CancelledError:
+            cancelled.append(url)
+            raise
+
+    monkeypatch.setattr(catalog_module, "fetch_remote_config", slow_fetch)
+    response = client.get("/api/v1/catalog/search", params={"keyword": "超时测试"})
+    assert response.status_code == 200
+    assert response.json()["failed_count"] == 1
+    assert "超过" in response.json()["failures"][0]["error"]
+    assert cancelled
