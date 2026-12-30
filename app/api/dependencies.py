@@ -90,7 +90,7 @@ def _authenticate(token: str) -> dict | None:
 
 def _permission_for(request: Request) -> str:
     path, method = request.url.path, request.method.upper()
-    if path.startswith("/api/v1/admin/security"):
+    if path.startswith("/api/v1/admin"):
         return "admin"
     if path.startswith("/api/v1/publish"):
         return "publish:write" if method in {"POST", "PUT", "PATCH", "DELETE"} else "read"
