@@ -253,6 +253,13 @@ async def _tvbox_sites(source: Source) -> list[dict[str, Any]]:
     cached = _TVBOX_CACHE.get(source.id)
     if cached and cached[1] == signature and now - cached[0] < _TVBOX_CACHE_TTL:
         return cached[2]
+    if len(_TVBOX_CACHE) > 1000:
+        expired = [
+            source_id for source_id, entry in _TVBOX_CACHE.items()
+            if now - entry[0] >= _TVBOX_CACHE_TTL
+        ]
+        for source_id in expired:
+            _TVBOX_CACHE.pop(source_id, None)
     try:
         fetched = await fetch_remote_config(source.url)
         preview = preview_config(fetched.get("content", ""), filename=fetched.get("final_url"))
@@ -379,7 +386,13 @@ async def search_catalog(
 
     search_tasks = [asyncio.create_task(run_one(site)) for site in sites]
     if search_tasks:
-        done, pending = await asyncio.wait(search_tasks, timeout=SEARCH_TOTAL_TIMEOUT)
+        try:
+            done, pending = await asyncio.wait(search_tasks, timeout=SEARCH_TOTAL_TIMEOUT)
+        except asyncio.CancelledError:
+            for task in search_tasks:
+                task.cancel()
+            await asyncio.gather(*search_tasks, return_exceptions=True)
+            raise
         for task in pending:
             task.cancel()
         if pending:
