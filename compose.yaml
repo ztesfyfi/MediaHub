@@ -9,6 +9,8 @@ services:
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
       MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在 .env 中设置强随机 MEDIAHUB_ADMIN_TOKEN}
       MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
+      MEDIAHUB_PROVIDER_RUNNER_URL: http://provider-runner:8090
+      MEDIAHUB_PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
       MEDIAHUB_AUTO_PROBE_ENABLED: ${MEDIAHUB_AUTO_PROBE_ENABLED:-true}
       MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS: ${MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS:-12}
       MEDIAHUB_AUTO_PROBE_LIMIT: ${MEDIAHUB_AUTO_PROBE_LIMIT:-200}
@@ -23,6 +25,13 @@ services:
       - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
     volumes:
       - mediahub_data:/data
+      - providers_data:/providers
+    networks:
+      - default
+      - provider-control
+    depends_on:
+      provider-runner:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -36,5 +45,53 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  provider-runner:
+    image: ghcr.io/ztesfyfi/mediahub:latest
+    container_name: mediahub-provider-runner
+    restart: unless-stopped
+    command: ["uvicorn", "provider_runner.main:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "1"]
+    environment:
+      PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
+      PROVIDER_RUNNER_ROOT: /providers
+    user: "10002:10002"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 768m
+    cpus: 1.0
+    ulimits:
+      nofile:
+        soft: 64
+        hard: 64
+    volumes:
+      - providers_data:/providers:ro
+    networks:
+      - provider-control
+      - provider-egress
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)"
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   mediahub_data:
+  providers_data:
+
+networks:
+  default:
+    driver: bridge
+  provider-control:
+    internal: true
+  provider-egress:
+    driver: bridge
