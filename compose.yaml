@@ -9,6 +9,7 @@ services:
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
       MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在 .env 中设置强随机 MEDIAHUB_ADMIN_TOKEN}
       MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
+      MEDIAHUB_PROVIDERS_DIR: /providers
       MEDIAHUB_PROVIDER_RUNNER_URL: http://provider-runner:8090
       MEDIAHUB_PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
       MEDIAHUB_AUTO_PROBE_ENABLED: ${MEDIAHUB_AUTO_PROBE_ENABLED:-true}
@@ -71,8 +72,8 @@ services:
     volumes:
       - providers_data:/providers:ro
     networks:
-      - provider-control
       - provider-egress
+      - provider-control
     healthcheck:
       test:
         - CMD
