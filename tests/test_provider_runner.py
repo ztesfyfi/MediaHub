@@ -8,8 +8,25 @@ import provider_runner.main as runner
 def test_runner_requires_internal_token(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "TOKEN", "runner-secret")
     monkeypatch.setattr(runner, "ROOT", tmp_path.resolve())
+    artifact_dir = tmp_path / "1" / "python" / "1.0.0"
+    artifact_dir.mkdir(parents=True)
+    entry = artifact_dir / "provider.py"
+    entry.write_text("print('x')", encoding="utf-8")
+    digest = hashlib.sha256(entry.read_bytes()).hexdigest()
     client = TestClient(runner.app)
-    response = client.post("/internal/execute", json={})
+    response = client.post(
+        "/internal/execute",
+        json={
+            "source_id": 1,
+            "runtime": "python",
+            "version": "1.0.0",
+            "entry": "provider.py",
+            "sha256": digest,
+            "action": "search",
+            "params": {"keyword": "test"},
+            "timeout_seconds": 5,
+        },
+    )
     assert response.status_code == 401
 
 
