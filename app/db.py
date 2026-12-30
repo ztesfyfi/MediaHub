@@ -1,7 +1,7 @@
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -12,7 +12,7 @@ class Base(DeclarativeBase):
 
 
 sqlite_options = (
-    {"check_same_thread": False, "timeout": 30}
+    {"check_same_thread": False, "timeout": 5}
     if settings.database_url.startswith("sqlite")
     else {}
 )
@@ -22,6 +22,28 @@ engine = create_engine(
     connect_args=sqlite_options,
     pool_pre_ping=True,
 )
+
+if settings.database_url.startswith("sqlite"):
+
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+        """Apply connection-scoped SQLite settings to every pooled connection."""
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
+def checkpoint_sqlite(mode: str = "TRUNCATE") -> tuple[int, int, int] | None:
+    """Checkpoint the WAL after write-heavy background work; safe for non-SQLite DBs."""
+    if not settings.database_url.startswith("sqlite"):
+        return None
+    normalized = mode.upper()
+    if normalized not in {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}:
+        raise ValueError("Unsupported SQLite checkpoint mode")
+    with engine.connect() as connection:
+        row = connection.exec_driver_sql(f"PRAGMA wal_checkpoint({normalized})").one()
+        return int(row[0]), int(row[1]), int(row[2])
 
 SessionLocal = sessionmaker(
     bind=engine,
@@ -43,7 +65,6 @@ def init_db() -> None:
     if settings.database_url.startswith("sqlite"):
         with engine.begin() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode=WAL")
-            connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
     Base.metadata.create_all(bind=engine)
 
