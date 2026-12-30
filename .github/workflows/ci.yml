@@ -86,6 +86,8 @@ jobs:
 
       - name: Provider Runner 加固启动与健康检查
         run: |
+          docker volume create mediahub-ci-providers
+          trap 'docker rm -f mediahub-provider-runner-ci >/dev/null 2>&1 || true; docker volume rm mediahub-ci-providers >/dev/null 2>&1 || true' EXIT
           docker run -d --name mediahub-provider-runner-ci \
             --read-only \
             --tmpfs /tmp:rw,nosuid,nodev,size=128m \
