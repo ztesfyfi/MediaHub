@@ -2,8 +2,10 @@
 from __future__ import annotations
 import hashlib
 import secrets
+import threading
+from functools import wraps
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +15,16 @@ from app.models import AdminUser
 
 router = APIRouter(prefix="/admin/users", tags=["管理员用户"], dependencies=[Depends(require_admin)])
 ROLES = {"admin", "operator", "publisher", "viewer"}
+_ADMIN_USER_MUTATION_LOCK = threading.RLock()
+
+
+def _serialize_admin_user_mutation(function):
+    """Serialize last-admin checks under the documented single-worker deployment."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _ADMIN_USER_MUTATION_LOCK:
+            return function(*args, **kwargs)
+    return wrapped
 
 
 class UserCreate(BaseModel):
@@ -35,6 +47,7 @@ def list_users(db: Session = Depends(get_db)) -> list[dict]:
 
 
 @router.post("", status_code=201)
+@_serialize_admin_user_mutation
 def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> dict:
     if db.scalar(select(AdminUser.id).where(AdminUser.username == payload.username)):
         raise HTTPException(status_code=409, detail="用户名已存在")
@@ -49,7 +62,8 @@ def create_user(payload: UserCreate, db: Session = Depends(get_db)) -> dict:
 
 
 @router.patch("/{user_id}/role")
-def update_role(user_id: int, payload: UserRoleUpdate, request: Request, db: Session = Depends(get_db)) -> dict:
+@_serialize_admin_user_mutation
+def update_role(user_id: int, payload: UserRoleUpdate, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
@@ -67,7 +81,8 @@ def update_role(user_id: int, payload: UserRoleUpdate, request: Request, db: Ses
 
 
 @router.post("/{user_id}/revoke")
-def revoke_user(user_id: int, request: Request, db: Session = Depends(get_db)) -> dict:
+@_serialize_admin_user_mutation
+def revoke_user(user_id: int, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
@@ -84,6 +99,7 @@ def revoke_user(user_id: int, request: Request, db: Session = Depends(get_db)) -
 
 
 @router.post("/{user_id}/token/rotate")
+@_serialize_admin_user_mutation
 def rotate_user_token(user_id: int, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
@@ -99,6 +115,7 @@ def rotate_user_token(user_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/{user_id}/activate")
+@_serialize_admin_user_mutation
 def activate_user(user_id: int, db: Session = Depends(get_db)) -> dict:
     user = db.get(AdminUser, user_id)
     if user is None:
