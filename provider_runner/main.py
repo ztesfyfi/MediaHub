@@ -115,12 +115,23 @@ async def _execute(request: ExecuteRequest, directory: Path, entry: Path) -> dic
         ]
     else:
         command = [sys.executable, "-I", "-B", str(entry)]
+    proxy_url = "http://provider-egress-gateway:3128"
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "HOME": "/tmp",
         "TMPDIR": "/tmp",
-        "JAVA_TOOL_OPTIONS": "-Djava.io.tmpdir=/tmp",
+        "HTTP_PROXY": proxy_url,
+        "HTTPS_PROXY": proxy_url,
+        "http_proxy": proxy_url,
+        "https_proxy": proxy_url,
+        "NO_PROXY": "localhost,127.0.0.1",
+        "no_proxy": "localhost,127.0.0.1",
+        "JAVA_TOOL_OPTIONS": (
+            "-Djava.io.tmpdir=/tmp "
+            "-Dhttp.proxyHost=provider-egress-gateway -Dhttp.proxyPort=3128 "
+            "-Dhttps.proxyHost=provider-egress-gateway -Dhttps.proxyPort=3128"
+        ),
     }
     async def read_limited(stream: asyncio.StreamReader, limit: int) -> bytes:
         chunks: list[bytes] = []
