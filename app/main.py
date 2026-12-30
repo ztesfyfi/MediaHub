@@ -40,6 +40,7 @@ logger = logging.getLogger("mediahub")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings.validate_production_security()
     init_db()
     # Copy legacy Provider artifacts into the dedicated volume without deleting
     # the source copy; reject a symlinked legacy root and ignore nested symlinks.
