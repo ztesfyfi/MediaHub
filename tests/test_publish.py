@@ -65,6 +65,21 @@ def test_publish_only_l2_healthy_searchable_endpoints_and_stable_snapshot(client
     assert published.status_code == 200
     assert [site["name"] for site in published.json()["sites"]] == ["keep"]
     assert published.headers["etag"] == f'"{response.json()["sha256"]}"'
+    assert published.headers.get("last-modified")
+    unchanged = client.get(
+        "/p/stable-subscription-secret.json",
+        headers={"If-None-Match": published.headers["etag"]},
+    )
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    assert unchanged.headers["etag"] == published.headers["etag"]
+    assert unchanged.headers["x-mediahub-publish-version"] == "1"
+
+    unchanged_by_date = client.get(
+        "/p/stable-subscription-secret.json",
+        headers={"If-Modified-Since": published.headers["last-modified"]},
+    )
+    assert unchanged_by_date.status_code == 304
 
 
 def test_admin_publish_status_reports_dashboard_summary(client):
