@@ -7,14 +7,14 @@ services:
       MEDIAHUB_APP_NAME: MediaHub
       MEDIAHUB_ENVIRONMENT: production
       MEDIAHUB_DATABASE_URL: sqlite:////data/mediahub.db
-      MEDIAHUB_ADMIN_TOKEN: \${MEDIAHUB_ADMIN_TOKEN:?请在 .env 中设置强随机 MEDIAHUB_ADMIN_TOKEN}
-      MEDIAHUB_PUBLISH_TOKEN: \${MEDIAHUB_PUBLISH_TOKEN:-}
+      MEDIAHUB_ADMIN_TOKEN: ${MEDIAHUB_ADMIN_TOKEN:?请在 .env 中设置强随机 MEDIAHUB_ADMIN_TOKEN}
+      MEDIAHUB_PUBLISH_TOKEN: ${MEDIAHUB_PUBLISH_TOKEN:-}
       MEDIAHUB_PROVIDERS_DIR: /providers
       MEDIAHUB_PROVIDER_RUNNER_URL: http://provider-runner:8090
-      MEDIAHUB_PROVIDER_RUNNER_TOKEN: \${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
-      MEDIAHUB_AUTO_PROBE_ENABLED: \${MEDIAHUB_AUTO_PROBE_ENABLED:-true}
-      MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS: \${MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS:-12}
-      MEDIAHUB_AUTO_PROBE_LIMIT: \${MEDIAHUB_AUTO_PROBE_LIMIT:-200}
+      MEDIAHUB_PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
+      MEDIAHUB_AUTO_PROBE_ENABLED: ${MEDIAHUB_AUTO_PROBE_ENABLED:-true}
+      MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS: ${MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS:-12}
+      MEDIAHUB_AUTO_PROBE_LIMIT: ${MEDIAHUB_AUTO_PROBE_LIMIT:-200}
       MEDIAHUB_LOG_LEVEL: INFO
     user: "10001:10001"
     read_only: true
@@ -23,7 +23,7 @@ services:
     cap_drop:
       - ALL
     ports:
-      - "\${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
+      - "${MEDIAHUB_BIND_ADDRESS:-127.0.0.1}:9090:8000"
     volumes:
       - mediahub_data:/data
       - providers_data:/providers
@@ -52,7 +52,7 @@ services:
     restart: unless-stopped
     command: ["uvicorn", "provider_runner.main:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "1"]
     environment:
-      PROVIDER_RUNNER_TOKEN: \${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
+      PROVIDER_RUNNER_TOKEN: ${MEDIAHUB_PROVIDER_RUNNER_TOKEN:?请在 .env 中设置独立的 MEDIAHUB_PROVIDER_RUNNER_TOKEN}
       PROVIDER_RUNNER_ROOT: /providers
       HTTP_PROXY: http://provider-egress-gateway:3128
       HTTPS_PROXY: http://provider-egress-gateway:3128
@@ -100,7 +100,7 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "provider_runner.egress_proxy"]
     environment:
-      PROVIDER_EGRESS_ALLOWED_DOMAINS: \${PROVIDER_EGRESS_ALLOWED_DOMAINS:-}
+      PROVIDER_EGRESS_ALLOWED_DOMAINS: ${PROVIDER_EGRESS_ALLOWED_DOMAINS:-}
     user: "10002:10002"
     read_only: true
     tmpfs:
