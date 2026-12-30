@@ -130,3 +130,12 @@ def test_production_requires_strong_distinct_tokens():
     )
     with pytest.raises(RuntimeError, match="Provider Runner 地址"):
         missing_runner.validate_production_security()
+
+    missing_publish = Settings(
+        environment="production",
+        admin_token="a" * 64,
+        provider_runner_url="http://provider-runner:8090",
+        provider_runner_token="b" * 64,
+    )
+    with pytest.raises(RuntimeError, match="MEDIAHUB_PUBLISH_TOKEN"):
+        missing_publish.validate_production_security()
