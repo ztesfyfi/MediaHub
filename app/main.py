@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTasks
 from sqlalchemy import text
 
@@ -107,6 +108,7 @@ app.include_router(providers_router, prefix="/api/v1")
 app.include_router(search_router, prefix="/api/v1")
 app.include_router(detail_router, prefix="/api/v1")
 app.include_router(catalog_router, prefix="/api/v1")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 
