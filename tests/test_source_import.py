@@ -32,10 +32,10 @@ class SourceImportParserTests(unittest.TestCase):
 
     def test_mixed_formats_and_duplicates_preserve_first_occurrence(self):
         items, errors = parse_source_lines(
-            "https://plain.example/api\\n"
-            "Named,https://named.example/config\\n"
-            "Pipe|https://pipe.example/tvbox\\n"
-            "Again|https://plain.example/api\\n"
+            "https://plain.example/api\n"
+            "Named,https://named.example/config\n"
+            "Pipe|https://pipe.example/tvbox\n"
+            "Again|https://plain.example/api\n"
         )
         self.assertEqual(len(items), 3)
         self.assertEqual(items[0][1], "plain.example")
