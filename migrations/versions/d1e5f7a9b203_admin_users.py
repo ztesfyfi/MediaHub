@@ -14,19 +14,26 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.create_table(
-        "admin_users",
-        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("username", sa.String(80), nullable=False, unique=True),
-        sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
-        sa.Column("role", sa.String(20), nullable=False, server_default="viewer"),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
-    )
-    op.create_index("ix_admin_users_username", "admin_users", ["username"])
-    op.create_index("ix_admin_users_role", "admin_users", ["role"])
-    op.create_index("ix_admin_users_is_active", "admin_users", ["is_active"])
+    bind = op.get_bind()
+    if not sa.inspect(bind).has_table("admin_users"):
+        op.create_table(
+            "admin_users",
+            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
+            sa.Column("username", sa.String(80), nullable=False, unique=True),
+            sa.Column("token_hash", sa.String(64), nullable=False, unique=True),
+            sa.Column("role", sa.String(20), nullable=False, server_default="viewer"),
+            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
+            sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+            sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        )
+    existing_indexes = {item["name"] for item in sa.inspect(bind).get_indexes("admin_users")}
+    for name, columns in (
+        ("ix_admin_users_username", ["username"]),
+        ("ix_admin_users_role", ["role"]),
+        ("ix_admin_users_is_active", ["is_active"]),
+    ):
+        if name not in existing_indexes:
+            op.create_index(name, "admin_users", columns)
 
 
 def downgrade() -> None:
