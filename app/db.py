@@ -89,10 +89,35 @@ def _schema_gaps(
                 gaps.append(f"缺少数据表 {table_name}")
             continue
 
-        actual_columns = {column["name"] for column in inspector.get_columns(table_name)}
-        missing_columns = sorted(column.name for column in table.columns if column.name not in actual_columns)
+        inspected_columns = {
+            column["name"]: column for column in inspector.get_columns(table_name)
+        }
+        missing_columns = sorted(
+            column.name for column in table.columns
+            if column.name not in inspected_columns
+        )
         if missing_columns:
             gaps.append(f"{table_name} 缺少字段：{', '.join(missing_columns)}")
+
+        # Compare the actual SQL type and nullability as well as column names.
+        # This prevents an altered legacy schema from being stamped as current.
+        for expected_column in table.columns:
+            actual_column = inspected_columns.get(expected_column.name)
+            if actual_column is None:
+                continue
+            expected_type = expected_column.type.compile(dialect=engine.dialect).upper()
+            actual_type = actual_column["type"].compile(dialect=engine.dialect).upper()
+            if expected_type != actual_type:
+                gaps.append(
+                    f"{table_name}.{expected_column.name} 类型不匹配："
+                    f"期望 {expected_type}，实际 {actual_type}"
+                )
+            if bool(expected_column.nullable) != bool(actual_column.get("nullable", True)):
+                gaps.append(
+                    f"{table_name}.{expected_column.name} NULL 约束不匹配："
+                    f"期望 nullable={expected_column.nullable}，"
+                    f"实际 nullable={actual_column.get('nullable')}"
+                )
 
         # Column presence alone is insufficient for a safe legacy adoption:
         # missing keys or foreign-key actions can silently corrupt relationships.
