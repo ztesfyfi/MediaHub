@@ -201,3 +201,35 @@ def test_failed_manual_probe_does_not_reenable_disabled_source(client, monkeypat
         source = db.get(Source, source_id)
         assert source.status == "disabled"
         assert source.enabled is False
+
+
+def test_classification_does_not_override_manual_disabled_state(client, monkeypatch):
+    from app.services import source_check
+
+    created = _add_source(client, "人工停用淘汰来源", "https://example.com/disabled-classification.json")
+    source_id = created.json()["id"]
+    disabled = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "disabled"},
+    )
+    assert disabled.status_code == 200
+
+    monkeypatch.setattr(source_check, "score_source", lambda result: (10, "淘汰"))
+
+    async def successful_probe(url, level="L1"):
+        return {
+            "status": "ok", "level": level, "http_status": 200,
+            "response_ms": 10, "message": "可访问",
+        }
+
+    monkeypatch.setattr(probe_module, "probe_source", successful_probe)
+    response = client.post(f"/api/v1/sources/{source_id}/probe", headers=H)
+    assert response.status_code == 200
+
+    with db_module.SessionLocal() as db:
+        from app.models import Source
+        source = db.get(Source, source_id)
+        assert source.status == "disabled"
+        assert source.enabled is False
+        assert source.quality_tier == "淘汰"
