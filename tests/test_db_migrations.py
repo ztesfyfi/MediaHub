@@ -67,3 +67,30 @@ def test_legacy_adoption_repairs_indexes_on_latest_migration_tables(tmp_path, mo
     assert "ix_site_endpoints_status" in endpoint_indexes
     assert "ix_admin_users_role" in admin_indexes
     engine.dispose()
+
+
+
+def test_legacy_schema_rejects_column_type_and_nullability_drift(tmp_path, monkeypatch):
+    engine = _use_database(tmp_path / "legacy-column-drift.db", monkeypatch)
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE admin_users RENAME TO admin_users_original")
+        connection.exec_driver_sql(
+            """
+            CREATE TABLE admin_users (
+                id INTEGER PRIMARY KEY,
+                username VARCHAR(80) NULL UNIQUE,
+                token_hash VARCHAR(64) NOT NULL UNIQUE,
+                role INTEGER NOT NULL,
+                is_active BOOLEAN NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            )
+            """
+        )
+        connection.exec_driver_sql("DROP TABLE admin_users_original")
+
+    gaps = db_module._schema_gaps(skip_latest_indexes=True)
+    assert any("admin_users.role 类型不匹配" in gap for gap in gaps)
+    assert any("admin_users.username NULL 约束不匹配" in gap for gap in gaps)
+    engine.dispose()
