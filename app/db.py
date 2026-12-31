@@ -3,7 +3,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, event, inspect
+from sqlalchemy import UniqueConstraint, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
@@ -93,6 +93,48 @@ def _schema_gaps(
         missing_columns = sorted(column.name for column in table.columns if column.name not in actual_columns)
         if missing_columns:
             gaps.append(f"{table_name} 缺少字段：{', '.join(missing_columns)}")
+
+        # Column presence alone is insufficient for a safe legacy adoption:
+        # missing keys or foreign-key actions can silently corrupt relationships.
+        expected_pk = tuple(column.name for column in table.primary_key.columns)
+        actual_pk = tuple(inspector.get_pk_constraint(table_name).get("constrained_columns") or ())
+        if expected_pk != actual_pk:
+            gaps.append(f"{table_name} 主键不匹配：期望 {expected_pk}，实际 {actual_pk}")
+
+        expected_unique = {
+            tuple(column.name for column in constraint.columns)
+            for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint)
+        }
+        actual_unique = {
+            tuple(item.get("column_names") or ())
+            for item in inspector.get_unique_constraints(table_name)
+        }
+        missing_unique = expected_unique - actual_unique
+        if missing_unique:
+            gaps.append(f"{table_name} 缺少唯一约束：{sorted(missing_unique)}")
+
+        expected_fks = {
+            (
+                tuple(element.parent.name for element in constraint.elements),
+                constraint.referred_table.name,
+                tuple(element.column.name for element in constraint.elements),
+                (constraint.ondelete or "").upper(),
+            )
+            for constraint in table.foreign_key_constraints
+        }
+        actual_fks = {
+            (
+                tuple(item.get("constrained_columns") or ()),
+                item.get("referred_table"),
+                tuple(item.get("referred_columns") or ()),
+                (item.get("options") or {}).get("ondelete", "").upper(),
+            )
+            for item in inspector.get_foreign_keys(table_name)
+        }
+        missing_fks = expected_fks - actual_fks
+        if missing_fks:
+            gaps.append(f"{table_name} 缺少外键或级联规则：{sorted(missing_fks)}")
 
         # The final migrations can repair indexes on their own tables during
         # legacy adoption; all older indexes must already be present.
