@@ -69,7 +69,9 @@ def _alembic_config() -> Config:
 
 def _column_types_match(expected, actual) -> bool:
     """Compare SQLAlchemy type semantics without relying on dialect SQL spelling."""
-    if expected._type_affinity != actual._type_affinity:
+    expected_class = type(expected)
+    actual_class = type(actual)
+    if not (isinstance(expected, actual_class) or isinstance(actual, expected_class)):
         return False
 
     if isinstance(expected, String):
