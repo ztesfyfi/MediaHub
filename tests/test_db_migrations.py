@@ -1,4 +1,6 @@
 from sqlalchemy import create_engine, inspect
+from sqlalchemy.dialects.mssql import NVARCHAR
+from sqlalchemy.sql.sqltypes import DateTime, String, Text
 
 from app import db as db_module
 from app.db import Base
@@ -11,6 +13,14 @@ def _use_database(path, monkeypatch):
     )
     monkeypatch.setattr(db_module, "engine", engine)
     return engine
+
+
+def test_reflected_type_comparison_accepts_equivalent_dialect_types():
+    assert db_module._column_types_match(String(80), NVARCHAR(80))
+    assert db_module._column_types_match(Text(), Text())
+    assert not db_module._column_types_match(String(80), String(64))
+    assert not db_module._column_types_match(Text(), String())
+    assert not db_module._column_types_match(DateTime(timezone=True), DateTime(timezone=False))
 
 
 def test_empty_database_is_created_by_alembic_migrations(tmp_path, monkeypatch):
@@ -31,8 +41,6 @@ def test_empty_database_is_created_by_alembic_migrations(tmp_path, monkeypatch):
 
 def test_legacy_create_all_database_is_adopted_and_upgraded(tmp_path, monkeypatch):
     engine = _use_database(tmp_path / "legacy.db", monkeypatch)
-    # Simulate a database created by earlier MediaHub versions before Alembic
-    # was wired into startup. Existing application data tables remain intact.
     Base.metadata.create_all(engine)
     with engine.begin() as connection:
         connection.exec_driver_sql("DROP TABLE admin_users")
@@ -52,7 +60,6 @@ def test_legacy_create_all_database_is_adopted_and_upgraded(tmp_path, monkeypatc
     engine.dispose()
 
 
-
 def test_legacy_adoption_repairs_indexes_on_latest_migration_tables(tmp_path, monkeypatch):
     engine = _use_database(tmp_path / "legacy-index.db", monkeypatch)
     Base.metadata.create_all(engine)
@@ -67,7 +74,6 @@ def test_legacy_adoption_repairs_indexes_on_latest_migration_tables(tmp_path, mo
     assert "ix_site_endpoints_status" in endpoint_indexes
     assert "ix_admin_users_role" in admin_indexes
     engine.dispose()
-
 
 
 def test_legacy_schema_rejects_column_type_and_nullability_drift(tmp_path, monkeypatch):
