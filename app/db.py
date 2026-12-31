@@ -67,8 +67,9 @@ def _alembic_config() -> Config:
     return config
 
 
-def _column_types_match(expected, actual) -> bool:
-    """Compare SQLAlchemy type semantics without relying on dialect SQL spelling."""
+def _column_types_match(expected, actual, dialect=None) -> bool:
+    """Compare SQLAlchemy type semantics while accounting for dialect limitations."""
+    dialect = dialect or engine.dialect
     expected_class = type(expected)
     actual_class = type(actual)
     if not (isinstance(expected, actual_class) or isinstance(actual, expected_class)):
@@ -84,15 +85,22 @@ def _column_types_match(expected, actual) -> bool:
         if expected.precision != actual.precision or expected.scale != actual.scale:
             return False
 
-    if isinstance(expected, DateTime) and expected.timezone != actual.timezone:
+    # SQLite stores datetimes without timezone metadata, so reflection cannot
+    # preserve DateTime(timezone=True); comparing that flag would reject valid
+    # SQLite schemas after every Alembic upgrade.
+    if (
+        isinstance(expected, DateTime)
+        and dialect.name != "sqlite"
+        and expected.timezone != actual.timezone
+    ):
         return False
 
     # Integer/float widths and other concrete SQL types can carry meaningful
     # semantics even when they share a Python type affinity.
     if isinstance(expected, (Integer, Float)):
         return (
-            expected.compile(dialect=engine.dialect).upper()
-            == actual.compile(dialect=engine.dialect).upper()
+            expected.compile(dialect=dialect).upper()
+            == actual.compile(dialect=dialect).upper()
         )
 
     return True
@@ -138,7 +146,7 @@ def _schema_gaps(
             if actual_column is None:
                 continue
             actual_type = actual_column["type"]
-            if not _column_types_match(expected_column.type, actual_type):
+            if not _column_types_match(expected_column.type, actual_type, engine.dialect):
                 expected_type = expected_column.type.compile(dialect=engine.dialect).upper()
                 reflected_type = actual_type.compile(dialect=engine.dialect).upper()
                 gaps.append(
