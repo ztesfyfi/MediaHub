@@ -23,6 +23,17 @@ def test_reflected_type_comparison_accepts_equivalent_dialect_types():
     assert not db_module._column_types_match(DateTime(timezone=True), DateTime(timezone=False))
 
 
+def test_sqlite_reflected_datetime_matches_model_datetime():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE reflected_datetime (created_at DATETIME NOT NULL)"
+        )
+    reflected = inspect(engine).get_columns("reflected_datetime")[0]["type"]
+    assert db_module._column_types_match(DateTime(), reflected)
+    engine.dispose()
+
+
 def test_empty_database_is_created_by_alembic_migrations(tmp_path, monkeypatch):
     engine = _use_database(tmp_path / "fresh.db", monkeypatch)
     db_module.init_db()
