@@ -152,7 +152,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 - 数据库结构升级统一由 Alembic 执行，应用启动时运行 `alembic upgrade head`；运行时不再调用 `Base.metadata.create_all()` 或手写 `ALTER TABLE`。
 - 新数据库由完整迁移链创建，包括来源质量、发布快照、任务、Provider、管理员身份和独立站点节点池。
 - 旧版 MediaHub 曾使用 `create_all` 启动建表。首次升级时，程序会检查旧表、字段和索引；确认旧结构完整后才接管迁移版本，并由最新 Alembic 迁移补齐新增表/索引。
-- 如果检测到无法安全接管的旧结构，程序会停止启动并报告缺失项，不会自动删除、重建或覆盖业务数据。升级前仍建议备份 `mediahub.db`。
+- 如果检测到无法安全接管的旧结构，程序会停止启动并报告缺失项，不会自动删除、重建或覆盖业务数据。升级前仍建议备份 `mediahub.db`。详细备份方式、破坏性降级说明及结构校验边界见 [数据库迁移与回滚注意事项](docs/database-migrations.md)。
 - 当前认证失败限流保存在单进程内存中；重启会清零，不跨 worker 共享。因此生产 Compose 保持单 Uvicorn worker、单实例，不要直接增加 worker 数量。
 
 ## 飞牛 NAS Compose 直接部署
