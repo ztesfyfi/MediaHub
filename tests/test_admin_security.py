@@ -92,3 +92,14 @@ def test_previous_token_cannot_be_used_after_zero_grace_rotation(client):
     )
     assert rotated.status_code == 200
     assert client.get("/api/v1/admin/security/audit", headers=INITIAL).status_code == 401
+
+
+
+def test_admin_dashboard_loads_external_javascript_asset(client):
+    page = client.get("/admin")
+    assert page.status_code == 200
+    assert '/static/admin.js' in page.text
+    script = client.get("/static/admin.js")
+    assert script.status_code == 200
+    assert "loadPublishStatus" in script.text
+    assert "loadRbacUsers" in script.text

@@ -282,9 +282,16 @@ def update_source(source_id: int, payload: SourceUpdate, db: Session = Depends(g
     for field, value in payload.model_dump(exclude_unset=True).items():
         if value is None and field in non_nullable:
             continue
-        if field == "status" and value == "disabled":
+        if field == "status" and value == "active":
+            if source.quality_tier != "优选" or source.quality_score is None or source.quality_score < 80:
+                raise HTTPException(
+                    status_code=409,
+                    detail="来源未达到优选标准，不能直接设为 active；请先完成 L2 检测并复核",
+                )
+            source.enabled = True
+        elif field == "status" and value == "disabled":
             source.enabled = False
-        elif field == "status" and value in {"candidate", "active", "quarantined"}:
+        elif field == "status" and value in {"candidate", "quarantined"}:
             source.enabled = True
         setattr(source, field, value)
 

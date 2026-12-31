@@ -32,7 +32,7 @@ MediaHub 是面向个人 NAS 的影视资源采集、规范化、管理与发布
 
 ## 来源可用性检测
 
-检测复用远程预览的安全边界（DNS 固定公网 IP、重定向逐跳校验、端口与大小限制），本身不引入新的出站请求逻辑。检测结果写入 `source_checks`，并更新来源的最近检测时间与状态；可达的隔离来源自动回到候选池，失效的正式来源转为隔离待复核（不会自动启用为正式）。
+检测复用远程预览的安全边界（DNS 固定公网 IP、重定向逐跳校验、端口与大小限制），本身不引入新的出站请求逻辑。检测结果写入 `source_checks`，并更新来源的最近检测时间与状态；可达的隔离来源若隔离前为 `active` 且复检仍达到优选及 80 分门槛则恢复 `active`，否则回到候选池；失效的正式来源转为隔离待复核。
 
 - `level=L1`：连通性 + HTTP 状态 + 响应耗时 + 配置格式识别（默认）。
 - `level=L2`：在 L1 基础上追加搜索能力检测（`?wd=` 请求）。
@@ -110,7 +110,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 ## 自动检测与任务持久化（0.8.2）
 
 - 默认每 12 小时执行一次 L1 轻量连通性检测；通过 `MEDIAHUB_AUTO_PROBE_ENABLED`、`MEDIAHUB_AUTO_PROBE_INTERVAL_HOURS`、`MEDIAHUB_AUTO_PROBE_LIMIT` 配置。
-- L1 失败会进入隔离/观察状态但保留复检资格；后续 L1 恢复后回到候选池，不会自动加入正式发布。L2 判定淘汰或重复的来源仍保持禁用。
+- L1 失败会进入隔离状态但保留复检资格；复检恢复后，原本为 `active` 且仍满足优选及 80 分门槛的来源恢复 `active`，其他普通来源回到候选池；淘汰或重复来源保持禁用。Source 状态不直接决定 HTTP 节点发布，发布仍以 SiteEndpoint 的 L2 健康状态为准。
 - 任务进度与日志写入 SQLite，最多保留 50 个任务、每个任务最多 300 条日志；重启时将未完成任务标记为中断。
 - `GET /api/v1/scheduler` 查看当前自动检测设置。
 - 来源列表支持 `status`、`quality_tier`、`min_score` / `max_score`、`last_check_status`、`checked_after` / `checked_before` 筛选。
@@ -122,7 +122,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 管理员生成快照：
 `POST /api/v1/publish/snapshot`（需 `X-Admin-Token`）。
 
-只发布同时满足以下条件的来源：已启用、状态为 `active`、质量层级为“优选”、评分不低于 80。生成的快照为不可变版本，后续来源变更不会修改已发布版本。
+发布规则以独立站点节点池为准：仅发布 `SiteEndpoint` 中状态为 `healthy`、类型为 HTTP URL（`api_kind=url`）、已通过 L2 搜索验证（`searchable=true`）且 TVBox 类型为 0 或 1 的节点。来源的 `active` 状态、质量层级和评分用于来源管理与排序，不直接决定 HTTP 节点是否进入发布快照。生成的快照为不可变版本，后续节点状态变化不会修改已发布版本。
 
 - `GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`：TVBox 订阅固定地址，公开读取最新快照。
 - `GET /api/v1/publish/snapshots`：查看历史快照（管理员）。
@@ -146,6 +146,14 @@ curl -X POST http://127.0.0.1:8000/api/v1/imports/remote-preview \
 - GET /api/v1/uc/shares/summary：资源数量与已验证 4K 统计。
 - PATCH /api/v1/uc/shares/{id}：更新元数据。
 - DELETE /api/v1/uc/shares/{id}：删除资源库记录。
+
+## 数据库迁移
+
+- 数据库结构升级统一由 Alembic 执行，应用启动时运行 `alembic upgrade head`；运行时不再调用 `Base.metadata.create_all()` 或手写 `ALTER TABLE`。
+- 新数据库由完整迁移链创建，包括来源质量、发布快照、任务、Provider、管理员身份和独立站点节点池。
+- 旧版 MediaHub 曾使用 `create_all` 启动建表。首次升级时，程序会检查旧表、字段和索引；确认旧结构完整后才接管迁移版本，并由最新 Alembic 迁移补齐新增表/索引。
+- 如果检测到无法安全接管的旧结构，程序会停止启动并报告缺失项，不会自动删除、重建或覆盖业务数据。升级前仍建议备份 `mediahub.db`。
+- 当前认证失败限流保存在单进程内存中；重启会清零，不跨 worker 共享。因此生产 Compose 保持单 Uvicorn worker、单实例，不要直接增加 worker 数量。
 
 ## 飞牛 NAS Compose 直接部署
 
@@ -207,6 +215,20 @@ openssl rand -hex 32
 
 将生成值写入 `MEDIAHUB_PROVIDER_RUNNER_TOKEN`。它必须与管理员令牌不同。**请使用仓库最新的 `compose.yaml`，不要继续使用旧的单容器 Compose 示例。**
 
+### 反向代理与认证限流
+
+- 默认只使用 TCP 连接对端地址作为认证失败限流键，不信任客户端自行提交的 `X-Forwarded-For`。
+- 只有在明确配置 `MEDIAHUB_TRUSTED_PROXIES`（逗号分隔的 IP/CIDR）后，才会从可信代理转发链中识别真实客户端地址。
+- 配置时只填写实际连接到 MediaHub 的代理地址/网段；不要把整个局域网或公网网段无差别设为可信代理。
+- 若不配置，所有经同一个反向代理进入的请求会共享代理端 IP 限流键。这是安全默认值，不应通过信任任意 XFF 来规避。
+
+### 发布令牌的使用边界
+
+- `MEDIAHUB_PUBLISH_TOKEN` 必须与 `MEDIAHUB_ADMIN_TOKEN` 使用不同的随机值；发布令牌只用于公开订阅和已启用 Provider 产物下载，不具备管理 API 权限。
+- 当前订阅 URL 将发布令牌放在路径中（`/p/{token}.json`），因此可能出现在反向代理/隧道访问日志、浏览器历史和客户端配置中。不要把订阅地址公开贴到不可信位置。MediaHub 容器默认关闭 Uvicorn 原始访问日志，避免本地应用日志直接记录完整订阅路径；Cloudflare、反向代理和客户端仍可能记录 URL，相关日志应单独配置脱敏。
+- Provider profile 的产物下载也使用同一发布令牌；持有发布令牌即可下载当前已启用且已验证的产物。
+- 当前发布令牌通过环境变量配置，不提供在线宽限轮换。需要轮换时，更新 `MEDIAHUB_PUBLISH_TOKEN` 并重启服务；旧订阅地址立即失效。若要面向不可信用户公开分发，应先增加短时签名下载地址和访问日志脱敏。
+
 ## 安全边界与后续加固
 
 - 管理员令牌首次由 `MEDIAHUB_ADMIN_TOKEN` 引导；首次在线轮换后，数据库只保存 SHA-256 哈希，当前令牌优先于环境变量。轮换 API 可设置 0–300 秒旧令牌宽限期（默认 60 秒），新令牌只在响应中显示一次。请安全保存新令牌；丢失后需通过数据库恢复流程处理。
@@ -242,7 +264,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 ## 管理 API
 
-所有管理接口需要请求头 `X-Admin-Token`。
+所有管理接口需要请求头 `X-Admin-Token`。旧版 `MEDIAHUB_ADMIN_TOKEN` 继续作为完整管理员凭据；也可由管理员创建独立用户令牌，实现按角色授权。
 
 - `GET /api/v1/sources`：来源列表（含 `last_check_status` 最近检测状态）
 - `POST /api/v1/sources`：新增来源
@@ -261,6 +283,15 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - `GET /api/v1/logs?limit=200`：近期服务端处理日志
 - `POST /api/v1/admin/security/token/rotate`：在线轮换管理员令牌（可传 `grace_seconds`，0–300）
 - `GET /api/v1/admin/security/audit?limit=100`：查询管理员操作审计日志（最多 500 条）
+- `GET /api/v1/admin/users`：管理员查看独立 API 用户
+- `POST /api/v1/admin/users`：创建用户（`username`、`role`），创建响应中的 `api_token` 只显示一次
+- `PATCH /api/v1/admin/users/{id}/role`：调整用户角色
+- `POST /api/v1/admin/users/{id}/token/rotate`：立即轮换用户令牌，旧令牌失效
+- `POST /api/v1/admin/users/{id}/revoke`：立即停用用户
+- `POST /api/v1/admin/users/{id}/activate`：恢复已停用用户
+- 系统不允许降级或停用最后一个启用的独立管理员账号
+- 角色：`admin`（全部权限）、`operator`（来源/站点/导入/任务/UC 资源运维）、`publisher`（只读 + 发布/回滚）、`viewer`（只读）
+- 用户令牌只以 SHA-256 哈希形式存储；至少保留一个启用的管理员账号。
 - `GET /health/live`：进程存活检查
 - `GET /health/ready`：数据库就绪检查
 
@@ -273,6 +304,21 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 媒体播放优先使用来源平台授权提供的直连能力，不把媒体流转发到 NAS 或 Cloudflare。
 
 
+## Source 生命周期与质量分层
+
+Source 的业务状态、启用开关和质量层级是三个独立维度，不应互相替代：
+
+| 维度 | 值 | 含义 |
+|---|---|---|
+| `status` | `candidate` | 新导入或复检恢复后的候选来源，尚未人工提升 |
+| `status` | `active` | 人工确认的正式来源；提升必须先达到“优选”且评分不少于 80 |
+| `status` | `quarantined` | 检测失败、重复或淘汰后的隔离状态；普通暂时故障仍可保留启用开关以便复检 |
+| `status` | `disabled` | 人工停用，`enabled=false` |
+| `enabled` | `true/false` | 是否参与来源采集/调度；与状态字段分开保存 |
+| `quality_tier` | 优选/观察/待复检/淘汰/重复 | 检测评分分类，不等同于正式发布状态 |
+
+状态转换原则：导入进入 `candidate`；L1 暂时失败进入 `quarantined` 并保留复检资格；后续检测恢复时：若隔离前为 `active` 且复检后仍为“优选”并且评分不少于 80，则自动恢复 `active`；其他普通来源恢复为 `candidate`，仍需人工提升；淘汰/重复来源隔离并停用。人工设置为 `disabled` 的来源不会因探测失败而被自动重新启用。人工从候选状态提升必须满足优选且评分不少于 80。HTTP 订阅发布另以 SiteEndpoint 的健康状态和 L2 结果为准，不由 Source 评分直接决定。
+
 ## 站点质量分层（0.6.0）
 
 来源不会因为被发现或导入就进入电视端输出。每条来源先进入候选池，完成检测后根据可观测数据评分：
@@ -281,7 +327,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 - 80 分及以上且 L2 搜索成功、站点数不少于 5：优选池。
 - 60–79 分：观察；35–59 分：待复检；低于 35 分或检测失败：淘汰/隔离。
 - 未执行 L2 的来源不会进入优选池；质量评分不会自动把来源发布为正式来源。
-- 正式输出仍由管理员审核后手动设为 active。重复源字段预留，后续按内容指纹识别镜像和同源站点。
+- Source 的 `active` 状态仍需管理员审核；但 HTTP TVBox 快照独立按 SiteEndpoint 的健康状态、L2 搜索结果和节点类型筛选。重复来源按内容指纹识别并隔离。
 - 分数是当前探测数据的阶段性评价，不代表实际播放成功率；正式输出前仍需人工抽测播放。
 
 
@@ -317,7 +363,7 @@ MediaHub 借鉴成熟项目的能力边界，而不是直接复制其运行代�
 
 TVBox 的 HTTP CMS 节点订阅与 Provider 插件运行时配置分开发布，避免把 JAR/Python 插件误当成普通 CMS API：
 
-- TVBox HTTP CMS 节点：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`，只包含 L2 验证 healthy 的 JSON/XML 节点。
+- TVBox HTTP CMS 节点：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}.json`，只包含 `SiteEndpoint` 节点池中 L2 验证为 `healthy`、`searchable=true` 的 JSON/XML HTTP 节点（类型 0/1）。
 - Java Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/jar.json`。
 - Python Provider profile：`GET /p/{MEDIAHUB_PUBLISH_TOKEN}/python.json`。
 - Profile 只列出指定 runtime 中已验证、已启用、来源 active 的产物；不会从另一种 runtime 补位。

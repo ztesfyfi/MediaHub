@@ -7,6 +7,7 @@ from app import db as db_module
 from app.api.dependencies import _failures, _lock
 from app.core.config import settings
 from app.main import app
+from app.models import AdminAuditLog
 
 H = {"X-Admin-Token": "test-token-123"}
 
@@ -90,3 +91,18 @@ def test_reject_non_uc_and_credential_urls(client):
 def test_requires_admin_token(client):
     response = client.get("/api/v1/uc/shares")
     assert response.status_code == 401
+
+
+
+def test_uc_share_mutations_are_audited(client):
+    response = client.post("/api/v1/uc/shares/import-text", headers=H, json={
+        "content": "审计测试|https://drive.uc.cn/s/Audit1234"
+    })
+    assert response.status_code == 200
+    with db_module.SessionLocal() as db:
+        entry = db.query(AdminAuditLog).filter(
+            AdminAuditLog.action == "/api/v1/uc/shares/import-text",
+            AdminAuditLog.method == "POST",
+        ).one()
+        assert entry.status_code == 200
+        assert entry.authenticated is True

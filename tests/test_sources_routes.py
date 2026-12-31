@@ -146,3 +146,90 @@ def test_bulk_import_text_creates_candidates_and_reports_duplicates(client):
     imported = next(row for row in listed.json() if row["url"] == "https://example.com/new.json")
     assert imported["status"] == "candidate"
     assert imported["source_group"] == "测试清单"
+
+
+
+def test_source_cannot_be_promoted_without_preferred_quality(client):
+    created = _add_source(client, "未评分来源", "https://example.com/unrated.json")
+    source_id = created.json()["id"]
+    rejected = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "active"},
+    )
+    assert rejected.status_code == 409
+
+    with db_module.SessionLocal() as db:
+        from app.models import Source
+        source = db.get(Source, source_id)
+        source.quality_score = 85
+        source.quality_tier = "优选"
+        db.commit()
+
+    promoted = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "active"},
+    )
+    assert promoted.status_code == 200
+    assert promoted.json()["status"] == "active"
+
+
+
+def test_failed_manual_probe_does_not_reenable_disabled_source(client, monkeypatch):
+    created = _add_source(client, "手动停用来源", "https://example.com/disabled.json")
+    source_id = created.json()["id"]
+    disabled = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "disabled"},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+
+    async def failed_probe(url, level="L1"):
+        return {
+            "status": "fail", "level": level, "http_status": 503,
+            "response_ms": 10, "message": "模拟检测失败",
+        }
+
+    monkeypatch.setattr(probe_module, "probe_source", failed_probe)
+    response = client.post(f"/api/v1/sources/{source_id}/probe", headers=H)
+    assert response.status_code == 200
+    with db_module.SessionLocal() as db:
+        from app.models import Source
+        source = db.get(Source, source_id)
+        assert source.status == "disabled"
+        assert source.enabled is False
+
+
+def test_classification_does_not_override_manual_disabled_state(client, monkeypatch):
+    from app.services import source_check
+
+    created = _add_source(client, "人工停用淘汰来源", "https://example.com/disabled-classification.json")
+    source_id = created.json()["id"]
+    disabled = client.patch(
+        f"/api/v1/sources/{source_id}",
+        headers=H,
+        json={"status": "disabled"},
+    )
+    assert disabled.status_code == 200
+
+    monkeypatch.setattr(source_check, "score_source", lambda result: (10, "淘汰"))
+
+    async def successful_probe(url, level="L1"):
+        return {
+            "status": "ok", "level": level, "http_status": 200,
+            "response_ms": 10, "message": "可访问",
+        }
+
+    monkeypatch.setattr(probe_module, "probe_source", successful_probe)
+    response = client.post(f"/api/v1/sources/{source_id}/probe", headers=H)
+    assert response.status_code == 200
+
+    with db_module.SessionLocal() as db:
+        from app.models import Source
+        source = db.get(Source, source_id)
+        assert source.status == "disabled"
+        assert source.enabled is False
+        assert source.quality_tier == "淘汰"

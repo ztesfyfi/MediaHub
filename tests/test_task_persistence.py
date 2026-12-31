@@ -70,3 +70,26 @@ def test_completed_task_is_restored_without_changing_result(tmp_path, monkeypatc
     assert restored.progress == 100.0
     assert restored.message == "完成"
     engine.dispose()
+
+
+
+def test_task_logs_are_persisted_in_batches_and_flushed_on_finish(monkeypatch):
+    manager = TaskManager()
+    persisted = []
+    monkeypatch.setattr(manager, "_persist", lambda task: persisted.append((task.status, list(task.logs))))
+    monkeypatch.setattr(manager, "_trim_persisted", lambda: None)
+    task = manager.create("probe-all", total=25)
+    persisted.clear()
+    manager.log(task, "first-log")
+    assert len(persisted) == 1
+    for index in range(19):
+        manager.log(task, f"log-{index}")
+    assert len(persisted) == 1
+    manager.log(task, "batch-flush")
+    assert len(persisted) == 2
+    assert len(persisted[1][1]) == 21
+    manager.log(task, "final-log")
+    assert len(persisted) == 2
+    manager.finish(task, message="done")
+    assert len(persisted) == 3
+    assert len(persisted[-1][1]) == 22

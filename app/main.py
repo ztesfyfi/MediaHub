@@ -6,9 +6,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTasks
 from sqlalchemy import text
 
+from app.api.dependencies import _client_key
 from app.api.routes.admin_security import router as admin_security_router
+from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.catalog import router as catalog_router
 from app.api.routes.detail import router as detail_router
 from app.api.routes.imports import router as imports_router
@@ -95,6 +99,7 @@ app = FastAPI(
 app.include_router(sources_router, prefix="/api/v1")
 
 app.include_router(admin_security_router, prefix="/api/v1")
+app.include_router(admin_users_router, prefix="/api/v1")
 app.include_router(site_endpoints_router, prefix="/api/v1")
 app.include_router(imports_router, prefix="/api/v1")
 app.include_router(tasks_router, prefix="/api/v1")
@@ -104,6 +109,7 @@ app.include_router(providers_router, prefix="/api/v1")
 app.include_router(search_router, prefix="/api/v1")
 app.include_router(detail_router, prefix="/api/v1")
 app.include_router(catalog_router, prefix="/api/v1")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 
@@ -113,34 +119,62 @@ _ADMIN_AUDIT_PREFIXES = (
     "/api/v1/site-endpoints",
     "/api/v1/imports",
     "/api/v1/tasks",
-    "/api/v1/uc-shares",
+    "/api/v1/uc/shares",
     "/api/v1/publish",
     "/api/v1/admin/security",
+    "/api/v1/admin/users",
 )
+
+
+def _persist_admin_audit(
+    action: str,
+    method: str,
+    status_code: int,
+    client_ip: str | None,
+    user_agent: str | None,
+    authenticated: bool,
+) -> None:
+    try:
+        with db_module.SessionLocal() as db:
+            db.add(AdminAuditLog(
+                action=action[:240],
+                method=method[:12],
+                status_code=status_code,
+                client_ip=client_ip[:64] if client_ip else None,
+                user_agent=user_agent[:300] if user_agent else None,
+                authenticated=authenticated,
+            ))
+            db.commit()
+    except Exception:
+        logger.exception("管理员审计日志写入失败")
 
 
 @app.middleware("http")
 async def admin_audit_middleware(request, call_next):
-    """Record administrative API attempts without persisting headers or query strings."""
+    """Persist admin write actions after the response, without query/body/credential data."""
     response = await call_next(request)
     path = request.url.path
     is_admin_route = any(path.startswith(prefix) for prefix in _ADMIN_AUDIT_PREFIXES)
     has_admin_header = bool(request.headers.get("x-admin-token"))
     authenticated = bool(getattr(request.state, "admin_authenticated", False))
-    if is_admin_route and (has_admin_header or authenticated or path.startswith("/api/v1/admin/security")):
-        try:
-            with db_module.SessionLocal() as db:
-                db.add(AdminAuditLog(
-                    action=path[:240],
-                    method=request.method[:12],
-                    status_code=response.status_code,
-                    client_ip=request.client.host[:64] if request.client else None,
-                    user_agent=request.headers.get("user-agent", "")[:300] or None,
-                    authenticated=authenticated,
-                ))
-                db.commit()
-        except Exception:
-            logger.exception("管理员审计日志写入失败")
+    is_security_route = path.startswith("/api/v1/admin/security")
+    is_write = request.method.upper() not in {"GET", "HEAD", "OPTIONS"}
+    if is_admin_route and (is_write or is_security_route) and (
+        has_admin_header or authenticated or is_security_route
+    ):
+        background = BackgroundTasks()
+        if response.background is not None:
+            background.add_task(response.background)
+        background.add_task(
+            _persist_admin_audit,
+            path,
+            request.method,
+            response.status_code,
+            _client_key(request),
+            request.headers.get("user-agent", ""),
+            authenticated,
+        )
+        response.background = background
     return response
 
 @app.get("/", include_in_schema=False)

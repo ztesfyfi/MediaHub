@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models import ProviderArtifact, Source
 from app.services.provider_runtime import ProviderManifest, ProviderRuntimeError, run_provider
+from app.services.url_safety import UnsafeSourceUrl, validate_source_url
 
 MAX_PROVIDERS = 32
 MAX_ITEMS_PER_PROVIDER = 200
@@ -39,18 +40,10 @@ def _clean_text(value: Any, limit: int = 500) -> str | None:
 def _safe_http_url(value: Any) -> str | None:
     if not isinstance(value, str) or len(value) > 2048:
         return None
-    from urllib.parse import urlsplit
-
     try:
-        parsed = urlsplit(value.strip())
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            return None
-        if parsed.username or parsed.password:
-            return None
-        _ = parsed.port
-    except ValueError:
+        return validate_source_url(value)
+    except (UnsafeSourceUrl, ValueError):
         return None
-    return value.strip()
 
 
 def normalize_items(data: Any, source_id: int, source_name: str, runtime: str) -> list[dict]:
