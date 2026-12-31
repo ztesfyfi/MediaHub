@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.dialects.mssql import NVARCHAR
+from sqlalchemy.dialects.postgresql import dialect as postgresql_dialect
 from sqlalchemy.sql.sqltypes import DateTime, String, Text
 
 from app import db as db_module
@@ -20,7 +21,9 @@ def test_reflected_type_comparison_accepts_equivalent_dialect_types():
     assert db_module._column_types_match(Text(), Text())
     assert not db_module._column_types_match(String(80), String(64))
     assert not db_module._column_types_match(Text(), String())
-    assert not db_module._column_types_match(DateTime(timezone=True), DateTime(timezone=False))
+    assert not db_module._column_types_match(
+        DateTime(timezone=True), DateTime(timezone=False), postgresql_dialect()
+    )
 
 
 def test_sqlite_reflected_datetime_matches_model_datetime():
@@ -30,7 +33,7 @@ def test_sqlite_reflected_datetime_matches_model_datetime():
             "CREATE TABLE reflected_datetime (created_at DATETIME NOT NULL)"
         )
     reflected = inspect(engine).get_columns("reflected_datetime")[0]["type"]
-    assert db_module._column_types_match(DateTime(), reflected)
+    assert db_module._column_types_match(DateTime(timezone=True), reflected, engine.dialect)
     engine.dispose()
 
 
