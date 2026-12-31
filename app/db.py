@@ -5,6 +5,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import UniqueConstraint, create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.sql.sqltypes import DateTime, Float, Integer, Numeric, String, Text
 
 from app.core.config import settings
 
@@ -66,6 +67,32 @@ def _alembic_config() -> Config:
     return config
 
 
+def _column_types_match(expected, actual) -> bool:
+    """Compare SQLAlchemy type semantics without relying on dialect SQL spelling."""
+    if expected._type_affinity is not actual._type_affinity:
+        return False
+
+    if isinstance(expected, String):
+        if isinstance(expected, Text) != isinstance(actual, Text):
+            return False
+        if expected.length != actual.length:
+            return False
+
+    if isinstance(expected, Numeric):
+        if expected.precision != actual.precision or expected.scale != actual.scale:
+            return False
+
+    if isinstance(expected, DateTime) and expected.timezone != actual.timezone:
+        return False
+
+    # Integer/float widths and other concrete SQL types can carry meaningful
+    # semantics even when they share a Python type affinity.
+    if isinstance(expected, (Integer, Float)):
+        return expected.__visit_name__ == actual.__visit_name__
+
+    return True
+
+
 def _schema_gaps(
     allowed_missing_tables: set[str] | None = None,
     *,
@@ -99,18 +126,19 @@ def _schema_gaps(
         if missing_columns:
             gaps.append(f"{table_name} 缺少字段：{', '.join(missing_columns)}")
 
-        # Compare the actual SQL type and nullability as well as column names.
-        # This prevents an altered legacy schema from being stamped as current.
+        # Compare reflected SQLAlchemy types semantically; dialects may spell
+        # equivalent types differently (for example, VARCHAR vs NVARCHAR).
         for expected_column in table.columns:
             actual_column = inspected_columns.get(expected_column.name)
             if actual_column is None:
                 continue
-            expected_type = expected_column.type.compile(dialect=engine.dialect).upper()
-            actual_type = actual_column["type"].compile(dialect=engine.dialect).upper()
-            if expected_type != actual_type:
+            actual_type = actual_column["type"]
+            if not _column_types_match(expected_column.type, actual_type):
+                expected_type = expected_column.type.compile(dialect=engine.dialect).upper()
+                reflected_type = actual_type.compile(dialect=engine.dialect).upper()
                 gaps.append(
                     f"{table_name}.{expected_column.name} 类型不匹配："
-                    f"期望 {expected_type}，实际 {actual_type}"
+                    f"期望 {expected_type}，实际 {reflected_type}"
                 )
             if bool(expected_column.nullable) != bool(actual_column.get("nullable", True)):
                 gaps.append(
@@ -119,8 +147,6 @@ def _schema_gaps(
                     f"实际 nullable={actual_column.get('nullable')}"
                 )
 
-        # Column presence alone is insufficient for a safe legacy adoption:
-        # missing keys or foreign-key actions can silently corrupt relationships.
         expected_pk = tuple(column.name for column in table.primary_key.columns)
         actual_pk = tuple(inspector.get_pk_constraint(table_name).get("constrained_columns") or ())
         if expected_pk != actual_pk:
@@ -161,8 +187,6 @@ def _schema_gaps(
         if missing_fks:
             gaps.append(f"{table_name} 缺少外键或级联规则：{sorted(missing_fks)}")
 
-        # The final migrations can repair indexes on their own tables during
-        # legacy adoption; all older indexes must already be present.
         if not skip_latest_indexes or table_name not in latest_tables:
             actual_indexes = {item["name"] for item in inspector.get_indexes(table_name)}
             missing_indexes = sorted(
@@ -202,8 +226,6 @@ def init_db() -> None:
     elif not app_tables:
         command.upgrade(config, "head")
     else:
-        # Legacy application builds had all older tables already created.
-        # Only AdminUser and the endpoint pool are allowed to be absent here.
         latest_tables = {
             "admin_users",
             "site_endpoints",
@@ -237,7 +259,6 @@ def init_db() -> None:
                 break
 
         if latest_missing or latest_index_missing:
-            # The latest migration files are idempotent for these tables/indexes.
             command.stamp(config, "c9d4e7a1b203")
             command.upgrade(config, "head")
         else:
