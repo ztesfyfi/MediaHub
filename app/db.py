@@ -69,7 +69,9 @@ def _alembic_config() -> Config:
 
 def _column_types_match(expected, actual) -> bool:
     """Compare SQLAlchemy type semantics without relying on dialect SQL spelling."""
-    if expected._type_affinity is not actual._type_affinity:
+    expected_class = type(expected)
+    actual_class = type(actual)
+    if not (isinstance(expected, actual_class) or isinstance(actual, expected_class)):
         return False
 
     if isinstance(expected, String):
@@ -88,7 +90,7 @@ def _column_types_match(expected, actual) -> bool:
     # Integer/float widths and other concrete SQL types can carry meaningful
     # semantics even when they share a Python type affinity.
     if isinstance(expected, (Integer, Float)):
-        return expected.__visit_name__ == actual.__visit_name__
+        return expected.__visit_name__.lower() == actual.__visit_name__.lower()
 
     return True
 
