@@ -158,6 +158,7 @@ async def probe_site_endpoint(db: Session, site: SiteEndpoint, level: str = "L1"
     elif result["status"] == "unknown":
         # An empty search result is inconclusive, not evidence that a previously
         # healthy endpoint has stopped working. Preserve its last known state.
+        pass
     elif result["status"] == "fail":
         if level == "L1":
             site.consecutive_failures += 1
