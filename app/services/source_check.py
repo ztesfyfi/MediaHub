@@ -36,9 +36,10 @@ def record_check(db: Session, source: Source, result: dict) -> None:
         if duplicate is not None:
             source.duplicate_of = duplicate.duplicate_of or duplicate.id
             source.quality_tier = "重复"
-            source.status = "quarantined"
-            source.enabled = False
-    if source.quality_tier == "淘汰":
+            if source.status != "disabled":
+                source.status = "quarantined"
+                source.enabled = False
+    if source.quality_tier == "淘汰" and source.status != "disabled":
         source.status = "quarantined"
         source.enabled = False
     source.source_metadata = {
